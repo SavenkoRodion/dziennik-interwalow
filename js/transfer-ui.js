@@ -1,10 +1,17 @@
 import {encodeBackup,decodeBackup,importPlan,resolveImport} from './exchange.js';
+import {legacyState} from './migration.js';
+import {checkpointKey} from './collections.js';
 import {captureRecovery} from './recovery.js';
 import {state,broken,futureData,save,replaceState,withWriteLock} from './storage.js';
 import {metricSnapshot,queueImportedMetrics} from './metrics.js';
 import {$,desktop,span} from './presentation.js';
 
 export function backupText(at=Date.now()){
+ if(futureData?.legacy){
+  const old=JSON.parse(futureData.raw);
+  const events=new Map([...old.events??[],...metricSnapshot()].map(event=>[event.id,event]));
+  return {text:JSON.stringify({...old,events:[...events.values()]},null,2),warning:''};
+ }
  if(futureData){
   const archive=captureRecovery(localStorage);
   return {text:JSON.stringify(archive,null,2),warning:archive.issues.join(' ')};
@@ -13,12 +20,12 @@ export function backupText(at=Date.now()){
  const journal=snapshot?{...state,current:snapshot.current,session:snapshot.session,editor:null}:state;
  return {text:encodeBackup(journal,at,metricSnapshot()),warning:''};
 }
-function download(file){
+export function download(file){
  const link=document.createElement('a');
  link.href=URL.createObjectURL(file);link.download=file.name;
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
-function jsonFile(text,label){
+export function jsonFile(text,label){
  return new File([text],label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',{type:'application/json'});
 }
 export function setupTransfer(onImported){
@@ -31,25 +38,36 @@ export function setupTransfer(onImported){
  function openReview(data){
   packet=data;baseline=JSON.stringify(state);choices.clear();
   const plan=importPlan(state,packet);
+  const allConflicts=[...plan.conflicts,...plan.collectionConflicts];
   $('review').hidden=false;
   $('reviewSummary').textContent=plan.repeated?'Ten plik został już przyjęty.':
-   'W pliku: '+data.incoming.entries.length+' · nowe: '+plan.added.length+' · konflikty: '+plan.conflicts.length+' · wcześniej usunięte: '+plan.skipped;
+   'W pliku: '+data.incoming.entries.length+' · nowe: '+plan.added.length+' · zmiany w kolekcjach: '+plan.collectionAdds.length+' · konflikty: '+allConflicts.length+' · wcześniej usunięte: '+plan.skipped+(plan.stale.length?' · nieaktualne decyzje pominięte: '+plan.stale.join(', '):'');
   $('recover').checked=false;
-  $('recoverLabel').hidden=desktop||plan.repeated||!!state.entries.length||!!state.session;
-  $('sessionOpen').hidden=!desktop;
-  $('persistImport').disabled=plan.repeated||plan.conflicts.length>0;
+  $('recoverLabel').hidden=desktop||packet.decisionsOnly||plan.repeated||!!state.entries.length||!!state.session;
+  $('sessionOpen').hidden=!desktop||packet.decisionsOnly;
+  $('persistImport').disabled=plan.repeated||allConflicts.length>0;
   $('differences').replaceChildren();
-  for(const [index,conflict] of plan.conflicts.entries()){
+  if(packet.decisionsOnly&&!plan.repeated){
+   const dictionary=new Map((data.incoming.collections.clusters??[]).map(row=>[row.id,row.name]));
+   const entries=new Map(state.entries.map(entry=>[entry.id,entry.note]));
+   for(const {name,row} of plan.collectionAdds){
+    if(name!=='classifications')continue;
+    const detail=document.createElement('p');
+    detail.textContent=(entries.get(row.id)||row.id)+' → '+(row.clusterIds.map(id=>dictionary.get(id)??id).join(' + ')||'Bez przypisania');
+    $('differences').append(detail);
+   }
+  }
+  for(const [index,conflict] of allConflicts.entries()){
    const group=document.createElement('fieldset'),legend=document.createElement('legend');
-   legend.textContent='Wybierz wpis · '+conflict.local.id;group.append(legend);
+   legend.textContent=(conflict.name??'Wpis')+' · '+conflict.local.id;group.append(legend);
    for(const [side,title] of [['local','Na urządzeniu'],['incoming','Z pliku']]){
     const label=document.createElement('label'),radio=document.createElement('input'),detail=document.createElement('pre');
     radio.type='radio';radio.name='difference-'+index;
-    radio.onchange=()=>{choices.set(conflict.local.id,side);$('persistImport').disabled=choices.size!==plan.conflicts.length;};
+    radio.onchange=()=>{choices.set(conflict.key??conflict.local.id,side);$('persistImport').disabled=choices.size!==allConflicts.length;};
     const entry=conflict[side];
-    detail.textContent=[span(entry),entry.note||'Bez notatki','Tag: '+(entry.tag||'brak'),'Blokada: '+(entry.blocked?'tak':'nie')].join('\n');
+    detail.textContent=conflict.name?JSON.stringify(entry,null,2):[span(entry),entry.note||'Bez notatki','Tag: '+(entry.tag||'brak'),'Blokada: '+(entry.blocked?'tak':'nie')].join('\n');
     const extra=Object.entries(entry).filter(([key])=>!['id','start','end','tag','note','blocked'].includes(key));
-    if(extra.length)detail.textContent+='\n'+JSON.stringify(Object.fromEntries(extra));
+    if(!conflict.name&&extra.length)detail.textContent+='\n'+JSON.stringify(Object.fromEntries(extra));
     detail.title=JSON.stringify(entry);
     label.append(radio,title,detail);group.append(label);
    }
@@ -150,5 +168,19 @@ export function setupTransfer(onImported){
  }
  $('sendFile').onclick=()=>exportFile(true);
  $('downloadFile').onclick=()=>exportFile(false);
+ $('legacyExport').onclick=()=>{
+  if(broken)return;
+  const {text}=backupText();
+  const current=JSON.parse(text);
+  download(jsonFile(JSON.stringify({...legacyState(current),events:current.events},null,2),'historia-v3'));
+ };
+ $('checkpoint').onclick=()=>{
+  const text=localStorage.getItem(checkpointKey);
+  if(text)download(jsonFile(text,'przed-migracja'));
+ };
+ $('backupPanel').addEventListener('toggle',()=>{
+  $('checkpoint').hidden=!localStorage.getItem(checkpointKey);
+  $('legacyExport').disabled=broken;
+ });
  return closeReview;
 }

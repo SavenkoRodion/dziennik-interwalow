@@ -1,7 +1,23 @@
 import {validTime} from './time.js';
 
-const SCHEMA_VERSION = 3;
-const fresh = () => ({schemaVersion:SCHEMA_VERSION,session:null,current:null,entries:[],editor:null,wake:false,filter:'today',lastBackupAt:null});
+import {validateCollections,validateManifest} from './collections.js';
+const SCHEMA_VERSION = 4;
+const metadata=()=>({journalId:crypto.randomUUID(),revision:crypto.randomUUID(),manifest:[],collections:{},timeZone:'Europe/Warsaw'});
+export function legacyRecord(entry){
+ const {revisionId,previousRevisionId,updatedAt,...fields}=entry;return fields;
+}
+export function upgradeEntry(entry){
+ if(entry.revisionId)return entry;
+ let a=2166136261,b=5381;
+ const data=JSON.stringify([entry.id,entry.start,entry.end,entry.note,entry.tag,entry.blocked]);
+ for(let i=0;i<data.length;i++){const unit=data.charCodeAt(i);a=Math.imul(a^unit,16777619);b=Math.imul(b,33)^unit;}
+ return {...entry,revisionId:'legacy:'+entry.id+':'+(a>>>0).toString(16)+'-'+(b>>>0).toString(16),previousRevisionId:null,updatedAt:entry.end};
+}
+export function legacyState(state){
+ const {journalId,revision,manifest,collections,timeZone,deletedEntries,...old}=state;
+ return {...old,schemaVersion:3,entries:old.entries.map(legacyRecord)};
+}
+const fresh = () => ({...metadata(),schemaVersion:SCHEMA_VERSION,session:null,current:null,entries:[],editor:null,wake:false,filter:'today',lastBackupAt:null});
 
 function validateBase(s) {
  if (!s || typeof s!=='object' || Array.isArray(s) || !Array.isArray(s.entries) || typeof s.wake!=='boolean' || !['today','all'].includes(s.filter)) throw Error('Nieprawidłowa struktura stanu.');
@@ -25,10 +41,20 @@ function validateVersion(s, version) {
 }
 function migrateState(s) {
  let version=s?.schemaVersion??s?.version;
+ if(s&&s.schemaVersion==null&&[2,3].includes(version))s={...s,schemaVersion:version};
  if(version===1){validateV1(s);s=migrateV1ToV2(s);version=2;}
  if(version===2){validateVersion(s,2);s={...s,schemaVersion:3};version=3;}
+ if(version===3){
+  const {events,...legacy}=validateVersion(s,3);
+  return {...legacy,...metadata(),schemaVersion:4,entries:legacy.entries.map(upgradeEntry)};
+ }
  if(version!==SCHEMA_VERSION)throw Error('Nieobsługiwana wersja danych. Nie zmieniono lokalnych danych.');
- const {events, ...mainState} = validateVersion(s,3);
+ const {events, ...mainState} = validateVersion(s,4);
+ if(typeof s.journalId!=='string'||!s.journalId||typeof s.revision!=='string'||!s.revision||typeof s.timeZone!=='string')throw Error('Niepełny stan v4.');
+ new Intl.DateTimeFormat('pl',{timeZone:s.timeZone});
+ validateManifest(s.manifest);
+ if(s.collections)validateCollections(s.collections);
+ if(s.entries.some(e=>typeof e.revisionId!=='string'||!e.revisionId))throw Error('Brak rewizji wpisu.');
  return mainState;
 }
 export {SCHEMA_VERSION, fresh, validateVersion, migrateState};

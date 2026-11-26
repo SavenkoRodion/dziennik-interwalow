@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fresh} from '../js/migration.js';
+import {fresh,upgradeEntry} from '../js/migration.js';
 import {encodeBackup,decodeBackup,importPlan,resolveImport} from '../js/exchange.js';
 
-const entry=(id,note)=>({id,note,start:10,end:20,blocked:false,tag:''});
+const entry=(id,note)=>upgradeEntry({id,note,start:10,end:20,blocked:false,tag:''});
 const local={...fresh(),entries:[entry('a','stara')],editor:'a',session:{start:1,end:null},current:{start:3}};
 const source={...fresh(),entries:[entry('a','nowa'),entry('b','dodana')],session:{start:5,end:null},current:{start:9}};
 const packet=await decodeBackup(encodeBackup(source,100,[]));

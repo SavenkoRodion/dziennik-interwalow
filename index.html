@@ -6,14 +6,14 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-<meta name="app-release" content="f2447e3da16e0ab8">
+<meta name="app-release" content="5ce962c040286bfc">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Dziennik interwałów</title>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <main>
-<header><h1>Dziennik interwałów</h1></header>
+<header><h1>Dziennik interwałów</h1><button id="openAnalysis">Atlas dnia</button></header>
 <div id="storageError" class="card" role="alert" hidden></div>
 <div id="appUpdate" class="card" hidden>
   <p role="status">Nowa wersja gotowa. Zapisz lub skopiuj rozpoczęty import przed aktualizacją.</p>
@@ -52,6 +52,10 @@
   <label class="field-label" for="role">Tryb urządzenia</label>
   <select id="role"><option value="phone">Telefon</option><option value="desktop">Desktop</option></select>
   <div class="row"><button id="sendFile">Udostępnij plik</button><button id="downloadFile">Pobierz JSON</button></div>
+  <details><summary>Kopie dla starszej wersji</summary>
+    <button id="legacyExport">Pobierz historię i pomiar v3</button>
+    <button id="checkpoint" hidden>Pobierz kopię sprzed migracji</button>
+  </details>
   <button id="backup">Kopiuj dane</button>
   <p id="backupStatus" role="status" aria-live="polite"></p>
   <div id="manualBackup" hidden>
@@ -85,6 +89,29 @@
   <p id="sessionSummary"></p><div id="sessionEntries"></div><div class="row"><button id="sessionExport">Pobierz JSON</button><button id="sessionPersist">Przejdź do importu</button><button id="sessionClose">Zamknij</button></div>
 </dialog>
 </main>
+<dialog id="analysis" aria-labelledby="analysisTitle">
+  <header><h2 id="analysisTitle">Atlas dnia</h2><button id="closeAnalysis">Wróć do dziennika</button></header>
+  <label>Dzień <input type="date" id="axisDate"></label>
+  <p id="axisSummary"></p><div id="axisBar" aria-label="Oś dnia"></div><div id="axisParts"></div>
+  <details><summary>Klastry i źródła</summary><label>Szukaj nazwy lub aliasu <input type="search" id="clusterSearch"></label><div id="clusterList"></div>
+    <label>Nazwa nowego klastra <input id="clusterName" maxlength="160"></label>
+    <label>Kolor <input type="color" id="clusterColor" value="#366bcd"></label>
+    <button id="addCluster">Dodaj klaster</button>
+  </details>
+  <section id="axisDetail" tabindex="-1"></section>
+  <datalist id="clusterStates"><option value="Aktywny"></option><option value="Półaktywny"></option><option value="Porzucony"></option></datalist>
+  <details><summary>Klasyfikacja z własnym modelem</summary>
+    <label>Część historii <select id="aiPage"></select></label>
+    <button id="aiPrepare">Przygotuj żądanie</button>
+    <div id="requestPanel" hidden><label>Treść dla modelu<textarea id="requestText" readonly></textarea></label>
+    <button id="aiDownload">Zapisz partię i pobierz JSON</button></div>
+    <label>Wczytaj odpowiedź JSON <input type="file" id="aiFile" accept=".json,application/json"></label>
+    <label>Lub wklej odpowiedź<textarea id="aiText"></textarea></label>
+    <button id="aiReview">Sprawdź odpowiedź</button><div id="aiRows"></div>
+    <button id="aiCommit" hidden>Zatwierdź decyzje</button>
+    <div id="aiHistory"></div><button id="decisionsExport">Pobierz decyzje dla telefonu</button>
+  </details><p id="analysisStatus" role="status"></p>
+</dialog>
 <dialog id="dialog" aria-labelledby="dialogTitle" aria-describedby="dialogText"><h2 id="dialogTitle"></h2><p id="dialogText"></p><div class="row"><button id="cancelDialog" autofocus>Anuluj</button><button id="confirmDialog"></button></div></dialog>
 <script type="module" src="./js/app.js"></script>
 </body>

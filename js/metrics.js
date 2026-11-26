@@ -183,6 +183,6 @@ function queueImportedMetrics(events){
  if(pendingImports.length&&metricTimer===null)metricTimer=setTimeout(flushMetrics,800);
 }
 
-export {EVENTS_KEY, readMetricArray, metricSnapshot, recordMetric, clearMetrics,
+export {EVENTS_KEY, readMetricArray, packMetrics, metricSnapshot, recordMetric, clearMetrics,
  discardPendingMetrics, localStorageEventMatchesRemoval, noteMetric, beginNoteMetric,
  updateNoteMetric, finishNoteMetric, trackVisibility, hideMetrics, queueImportedMetrics};
