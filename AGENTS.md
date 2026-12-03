@@ -4,7 +4,7 @@ To repozytorium jest publiczne. Katalog `private/` zawiera prywatne dokumenty w�
 
 Główne repozytorium nigdy nie śledzi `private/`. Nie przenoś dokumentów poza ten katalog i nie kopiuj ich treści do plików śledzonych przez główne repozytorium, w tym do komentarzy w kodzie i README, ani do komunikatów commitów głównego repozytorium.
 
-Po każdej zmianie plików w `private/` zrób commit z krótkim opisem zmiany w osobnym lokalnym repozytorium Git w `private/`. Nie dodawaj do niego żadnego remote, chyba że właściciel wprost o to poprosi.
+Po każdej zmianie plików w `private/` Lead robi commit w osobnym lokalnym repozytorium Git w `private/` (agent kodujący nie zapisuje do żadnego `.git`). Nie dodawaj do niego żadnego remote, chyba że właściciel wprost o to poprosi.
 
 ## Projekt i zasady pracy
 
@@ -18,3 +18,6 @@ Po każdej zmianie plików w `private/` zrób commit z krótkim opisem zmiany w 
 - **Blokady.** Gdy coś Cię blokuje (uprawnienia, sandbox, brak narzędzia), zatrzymaj się i opisz dokładnie co. Nie obchodź tego kopią repo ani innym obejściem i nie raportuj sukcesu kroku, którego nie wykonałeś w prawdziwym repo.
 - **Właściciel** nie wykonuje ręcznych kroków w terminalu. Projektuj tak, żeby testował na telefonie (Android) i laptopie (Windows).
 - **Raport na koniec:** co zrobiłeś, decyzje projektowe i powody, wynik `node tools/check.mjs`, czego nie dało się zweryfikować bez telefonu, kroki testu na urządzeniach.
+- **Research przed kodem.** Gdy zadanie mówi „research” lub „propozycja”, nie zmieniaj kodu. Propozycję zapisz w `private/research/<temat>.md`: kontekst, warianty z kompromisami, rekomendacja, ryzyka dla danych, plan małych kroków. Implementacja dopiero po zatwierdzeniu przez właściciela.
+- **Dane do testów.** Testy korzystają tylko z danych syntetycznych i `backup-testowy.json`. Prawdziwe dane właściciela nigdy nie trafiają do repozytorium.
+- **CI.** Nic nie trafia na `main` bez zielonego przebiegu w GitHub Actions.
