@@ -82,7 +82,7 @@ Minimum WCAG, zalecenie Androida i pomiar w milimetrach mają różne cele i jed
 
 1. Na telefonie skopiuj backup JSON z obecnej wersji i zapisz go poza aplikacją. Otwórz kopię i sprawdź, czy zawiera wpisy.
 2. Porównaj dokładny adres z telefonu z `start_url`, `scope` i `id`. Zachowaj dotychczasowy HTTPS, host i ścieżkę. Publikuj w tym samym katalogu i przez dotychczasową konfigurację hostingu.
-3. Gdy zmieniasz ikonę, uruchom `python tools/generate_icons.py`. Przed każdą publikacją uruchom `python tools/stamp_release.py`. Wersja uwzględnia treść pakietu offline i kod workera. Skrypt zapisuje ten sam identyfikator w HTML i workerze oraz przypina sumy plików pobieranych podczas instalacji.
+3. Gdy zmieniasz ikonę, uruchom `python tools/generate_icons.py`. Przed każdą publikacją uruchom `node tools/check.mjs`. Wersja uwzględnia treść pakietu offline i kod workera. Skrypt zapisuje ten sam identyfikator w HTML i workerze oraz przypina sumy plików pobieranych podczas instalacji.
 4. Zatwierdź razem HTML, worker, manifest i ikony. Publikuj je jako jedno wydanie. Gdy hosting kopiuje pliki pojedynczo, publikuj worker na końcu. Hosting powinien podawać pliki z zachowaniem bajtów i bez przekierowań dla zasobów zestawu offline.
 5. Otwórz dotychczasowy adres w Chrome online. W DevTools Application sprawdź manifest, zakres workera i stan aktywny. Po pierwszej instalacji workera ponownie otwórz dziennik online, aby strona znalazła się pod jego kontrolą. Porównaj wersję w ustawieniach z wynikiem skryptu.
 
@@ -120,7 +120,7 @@ Karty z commita `fac5bde` są wzorem historii. Pogrubione godziny i długość s
 
 Neutralne powierzchnie realizują role z Material Design 3. Oszczędne użycie koloru i spójne oznaczenie stanu tekstem odpowiadają wskazówkom HIG. Usunięcie zbędnych kontroli oraz zwinięcie ustawień odpowiada zasadzie minimalistycznego projektu NN/G. Progi kontrastu wynoszą 4,5:1 dla zwykłego tekstu oraz 3:1 dla informacji potrzebnej do rozpoznania kontrolki lub stanu. [Material Design 3](https://m3.material.io/styles/color/the-color-system/), [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/color), [NN/G](https://www.nngroup.com/articles/usability-heuristics-complex-applications/), [WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum), [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast).
 
-Przed publikacją uruchom `python tools/stamp_release.py` i opublikuj razem HTML, manifest oraz worker. Skrypt odświeża identyfikator wydania i sumy kontrolne, a logika aktywacji po naciśnięciu „Zaktualizuj” pozostaje taka jak w iteracji 4.
+Przed publikacją uruchom `node tools/check.mjs` i opublikuj razem HTML, manifest oraz worker. Kontrola odświeża identyfikator wydania i sumy kontrolne, a logika aktywacji po naciśnięciu „Zaktualizuj” pozostaje taka jak w iteracji 4.
 
 ### Testy ręczne na Realme 8 5G
 

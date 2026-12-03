@@ -7,7 +7,17 @@ export function encodeBackup(state, at, events){
 }
 
 export async function decodeBackup(text){
- const backup=JSON.parse(text);
+ let backup;
+ try{backup=JSON.parse(text);}
+ catch(error){
+  // Silniki zgłaszają koniec wejścia słownie lub podają pozycję w tekście.
+  const position=error.message.match(/ in JSON at position (\d+)/)?.[1];
+  const truncated=text.trim() && (/^(?:unexpected end of JSON input|unterminated string|JSON\.parse: (?:unexpected end of data|end of data while|unterminated string)|JSON Parse error: Unexpected EOF)/i.test(error.message)||
+   (position!==undefined&&Number(position)===text.length));
+  throw Error(truncated
+   ?'Kopia jest prawdopodobnie ucięta. Zaimportuj pełny plik z kopią.'
+   :'Nieprawidłowa składnia JSON. Sprawdź treść kopii lub wybierz plik.');
+ }
  const {localTransfer, ...incoming}=migrateState(backup);
  const events=readMetricArray(backup.schemaVersion===3 ? backup.events : []);
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical({incoming,events})));

@@ -11,7 +11,7 @@ Po każdej zmianie plików w `private/` Lead robi commit w osobnym lokalnym repo
 „Dziennik interwałów” to osobista PWA do śledzenia czasu (Android, obsługa jedną ręką), też projekt portfolio. Zwykły HTML/CSS/moduły ES, bez bibliotek i CDN. Wdrożenie na GitHub Pages pod stałym adresem (dane są przypisane do origin, adres nie może się zmienić). Wizję i architekturę czytaj z `private/architecture.md` i `private/pomysly.md`; architektura jest źródłem prawdy. Sprzeczności między architekturą a kodem zgłaszaj w raporcie.
 
 - **Dane użytkownika są najważniejsze.** Zmiany schematu tylko z migracją i zgodnością ze starymi kopiami JSON (w tym `backup-testowy.json`). Zapis nie może nadpisać danych nowszej wersji. Import niczego nie zapisuje przed podglądem i potwierdzeniem.
-- **Offline-first.** Aplikacja ma działać w trybie samolotowym; release stempluje `tools/stamp_release.py`.
+- **Offline-first.** Aplikacja ma działać w trybie samolotowym; release stempluje `tools/stamp_release.mjs`.
 - **Testy.** Logikę danych (import, migracje, konflikty) pokrywaj testami w `tests/*.test.mjs` (wbudowany `node:test`, bez zewnętrznych frameworków).
 - **Kontrola.** Przed raportem uruchom `node tools/check.mjs` (składnia, testy, stempel release, prywatne pliki poza gitem). Raport bez przechodzącej kontroli to raport o blokadzie.
 - **Git.** Edytuj tylko pliki. Nie wykonuj zapisów do `.git` (add, commit, branch, push). Commity robi Lead po przeglądzie, push robi właściciel.

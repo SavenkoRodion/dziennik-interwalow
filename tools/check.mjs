@@ -37,15 +37,9 @@ step('Testy (tests/*.test.mjs)', () => {
 });
 
 step('Stempel release w sw.js i index.html', () => {
-  const before = ['sw.js', 'index.html'].map(f => readFileSync(f, 'utf8').replace(/\r\n/g, '\n'));
-  const python = ['python', 'python3'].find(cmd => run(cmd, ['--version']).status === 0);
-  if (!python) throw new Error('Nie znaleziono Pythona do tools/stamp_release.py.');
-  const result = run(python, ['tools/stamp_release.py']);
+  const result = run(process.execPath, ['tools/stamp_release.mjs', ...(ci ? ['--check'] : [])]);
   if (result.status !== 0) throw new Error(result.stdout + result.stderr);
-  const after = ['sw.js', 'index.html'].map(f => readFileSync(f, 'utf8').replace(/\r\n/g, '\n'));
-  const changed = before.some((text, i) => text !== after[i]);
-  if (changed && ci) throw new Error('Release był nieaktualny. Uruchom lokalnie: node tools/check.mjs');
-  return changed ? 'zaktualizowano stempel' : 'aktualny';
+  return result.stdout.trim();
 });
 
 step('Prywatne dokumenty poza gitem', () => {
