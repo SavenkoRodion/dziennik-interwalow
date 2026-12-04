@@ -52,3 +52,14 @@ test('kopie v1 i v2 zachowują historyczne identyfikatory, schemaVersion ma pier
  assert.deepEqual(data.incoming.entries.map(e=>e.id),['a','b']);
  await assert.rejects(decodeBackup(JSON.stringify({...legacy,schemaVersion:8})));
 });
+test('import rozróżnia urwanie kopii i błąd składni', async () => {
+ const full=JSON.stringify({...fresh(), entries:[entry('long','ą'.repeat(22000))]});
+ for(const prefix of [full.slice(0,20000),full.slice(0,1300),full.slice(0,-1),'{"schemaVersion":','{"note":"\\u0']){
+  await assert.rejects(decodeBackup(prefix),/Kopia jest prawdopodobnie ucięta.*pełny plik/);
+ }
+ for(const malformed of ['{"entries":[1,]}','{"note":"\\q"}','{"note":"\\u0Z"}','']){
+  await assert.rejects(decodeBackup(malformed),/Nieprawidłowa składnia JSON/);
+ }
+ const decoded=await decodeBackup(full);
+ assert.equal(decoded.incoming.entries[0].note.length,22000);
+});

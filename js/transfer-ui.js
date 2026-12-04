@@ -25,8 +25,12 @@ export function download(file){
  link.href=URL.createObjectURL(file);link.download=file.name;
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
+function backupFile(text,label,asText=false){
+ const suffix=asText?'.txt':'.json',type=asText?'text/plain':'application/json';
+ return new File([text],label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+suffix,{type});
+}
 export function jsonFile(text,label){
- return new File([text],label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',{type:'application/json'});
+ return backupFile(text,label);
 }
 export function setupTransfer(onImported){
  let packet=null,baseline=null,session=null,sessionBaseline=null,readId=0;
@@ -151,19 +155,23 @@ export function setupTransfer(onImported){
     if(side)document.getElementsByName('difference-'+index)[side==='local'?0:1].click();
    }
   }};
- $('sessionExport').onclick=()=>download(jsonFile(encodeBackup(session.incoming,session.incoming.lastBackupAt,session.events),'sesja'));
+ $('sessionExport').onclick=()=>download(backupFile(encodeBackup(session.incoming,session.incoming.lastBackupAt,session.events),'sesja'));
  async function exportFile(share){
   try{
    if(broken&&!futureData)return;
    const {text,warning}=backupText();
-   const file=jsonFile(text,futureData?(warning?'ratunkowa-niepelna':'ratunkowa'):'dziennik');
+   const label=futureData?(warning?'ratunkowa-niepelna':'ratunkowa'):'dziennik';
+   const files=share?[backupFile(text,label,true)]:null;
+   $('backupStatus').textContent='';
    let message;
-   if(share && navigator.canShare?.({files:[file]})){
-    await navigator.share({files:[file]});message='Przekazano plik do udostępnienia.';
-   }else{download(file);message='Pobrany plik możesz wysłać przez LocalSend.';}
+   if(files && navigator.share && navigator.canShare?.({files})){
+    await navigator.share({files});message='Przekazano plik do udostępnienia.';
+   }else{download(backupFile(text,label));message='Pobrany plik możesz wysłać przez LocalSend.';}
    $('backupStatus').textContent=[warning&&'Kopia niepełna.',warning,message].filter(Boolean).join(' ');
   }catch(error){
-   if(error.name!=='AbortError')$('backupStatus').textContent='Eksport nie powiódł się. '+error.message+' Możesz wybrać „Pobierz JSON”.';
+   if(error.name!=='AbortError')$('backupStatus').textContent=share
+    ?'Nie udało się udostępnić pliku. Wybierz „Pobierz JSON” lub „Kopiuj dane”.'
+    :'Eksport nie powiódł się. '+error.message;
   }
  }
  $('sendFile').onclick=()=>exportFile(true);

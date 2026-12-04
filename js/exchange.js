@@ -17,7 +17,17 @@ export function encodeDecisions(state,at=Date.now()){
   current:null,session:null,editor:null,entries:[],wake:false,filter:'all',manifest,collections},at,[]);
 }
 export async function decodeBackup(text){
- let backup=JSON.parse(text);
+ let backup;
+ try{backup=JSON.parse(text);}
+ catch(error){
+  // Silniki zgłaszają koniec wejścia słownie lub podają pozycję w tekście.
+  const position=error.message.match(/ in JSON at position (\d+)/)?.[1];
+  const truncated=text.trim() && (/^(?:unexpected end of JSON input|unterminated string|JSON\.parse: (?:unexpected end of data|end of data while|unterminated string)|JSON Parse error: Unexpected EOF)/i.test(error.message)||
+   (position!==undefined&&Number(position)===text.length));
+  throw Error(truncated
+   ?'Kopia jest prawdopodobnie ucięta. Zaimportuj pełny plik z kopią.'
+   :'Nieprawidłowa składnia JSON. Sprawdź treść kopii lub wybierz plik.');
+ }
  if(backup.format==='journal-recovery/v1'){
   if(!backup.complete||backup.main?.key!=='dziennik-interwalow-v1')throw Error('Niepełna kopia ratunkowa.');
   const main=JSON.parse(backup.main.raw);
