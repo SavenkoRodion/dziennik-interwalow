@@ -35,6 +35,14 @@ step('Poprawny JSON', () => {
   for (const file of ['manifest.webmanifest', 'backup-testowy.json']) JSON.parse(readFileSync(file, 'utf8'));
 });
 
+step('Typy JSDoc (tsc --noEmit)', () => {
+  const tsc = join('node_modules', 'typescript', 'bin', 'tsc');
+  if (!existsSync(tsc)) throw new Error('Brak TypeScriptu. Uruchom: npm ci');
+  const result = run(process.execPath, [tsc, '-p', 'tsconfig.json']);
+  if (result.status !== 0) throw new Error(result.stdout + result.stderr);
+  return 'tsconfig.json';
+});
+
 step('Testy (tests/*.test.mjs)', () => {
   const files = listFiles('tests', '.test.mjs');
   if (!files.length) throw new Error('Brak testów w tests/.');
