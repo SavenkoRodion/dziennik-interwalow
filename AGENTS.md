@@ -13,6 +13,7 @@ Po każdej zmianie plików w `private/` Lead robi commit w osobnym lokalnym repo
 - **Dane użytkownika są najważniejsze.** Zmiany schematu tylko z migracją i zgodnością ze starymi kopiami JSON (w tym `backup-testowy.json`). Zapis nie może nadpisać danych nowszej wersji. Import niczego nie zapisuje przed podglądem i potwierdzeniem.
 - **Offline-first.** Aplikacja ma działać w trybie samolotowym; release stempluje `tools/stamp_release.mjs`.
 - **Testy.** Logikę danych (import, migracje, konflikty) pokrywaj testami w `tests/*.test.mjs` (wbudowany `node:test`, bez zewnętrznych frameworków).
+- **Typy.** Pliki z `// @ts-check` są sprawdzane przez `tsc --noEmit` (`tsconfig.json`, typy domeny w `types/journal.d.ts`). Nowe moduły domenowe dostają `// @ts-check` i JSDoc; lista plików w `tsconfig.json` rośnie stopniowo.
 - **Kontrola.** Przed raportem uruchom `node tools/check.mjs` (składnia, testy, stempel release, prywatne pliki poza gitem). Raport bez przechodzącej kontroli to raport o blokadzie.
 - **Git.** Edytuj tylko pliki. Nie wykonuj zapisów do `.git` (add, commit, branch, push). Commity robi Lead po przeglądzie, push robi właściciel.
 - **Blokady.** Gdy coś Cię blokuje (uprawnienia, sandbox, brak narzędzia), zatrzymaj się i opisz dokładnie co. Nie obchodź tego kopią repo ani innym obejściem i nie raportuj sukcesu kroku, którego nie wykonałeś w prawdziwym repo.
