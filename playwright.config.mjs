@@ -9,7 +9,10 @@ export default defineConfig({
   failOnFlakyTests: ci,
   retries: ci ? 1 : 0,
   workers: 1,
-  reporter: [['list'], ['html', {open: 'never'}]],
+  reporter: [
+    ['list'], ['html', {open: 'never'}],
+    ...(ci ? [['json', {outputFile: 'test-results/results.json'}]] : []),
+  ],
   use: {
     baseURL,
     timezoneId: 'Europe/Warsaw',

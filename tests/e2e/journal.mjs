@@ -2,6 +2,9 @@ import {readFile} from 'node:fs/promises';
 import {expect} from '@playwright/test';
 
 export const KEY = 'dziennik-interwalow-v1';
+export const EVENTS_KEY = 'dziennik-interwalow-events-v1';
+export const DEVICE_KEY = 'dziennik-interwalow-device-v1';
+export const CHECKPOINT_KEY = 'dziennik-interwalow-before-v4';
 export const time = Date.parse('2026-01-15T11:00:00Z');
 export const button = (page, name) => page.getByRole('button', {name, exact: true});
 export const review = page => page.getByRole('region', {name: 'Podgląd importu'});
@@ -17,9 +20,9 @@ export function backup(note) {
   };
 }
 
-export async function openJournal(page) {
+export async function openJournal(page, url = './') {
   await page.clock.setFixedTime(time);
-  await page.goto('./');
+  await page.goto(url);
   await expect(page.locator('#appRelease')).not.toBeEmpty();
 }
 
@@ -54,6 +57,25 @@ export async function saveReview(page) {
 
 export async function download(page, name = 'Pobierz JSON') {
   await openSettings(page);
-  const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return downloadFile(page, button(page, name));
+}
+
+export async function downloadFile(page, trigger) {
+  const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()]);
   return {name: file.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await file.path())};
+}
+
+export async function controlled(page) {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  if (!await page.evaluate(() => !!navigator.serviceWorker.controller)) await page.reload();
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated');
+}
+
+// Po zakończeniu interwału czekamy, aż edytor pokaże nowy, pusty wpis; dopiero wtedy piszemy notatkę.
+export async function writeNewNote(page, text) {
+  await expect.poll(async () => {
+    const saved = await state(page);
+    return saved.editor !== null && saved.editor === saved.entries[0]?.id && saved.entries[0].note === '';
+  }).toBe(true);
+  await page.getByRole('textbox', {name: 'Co robiłem?'}).fill(text);
 }

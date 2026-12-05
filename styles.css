@@ -96,3 +96,14 @@ dialog::backdrop { background: #0009; }
  #atlas nav { flex-direction:column; gap:0; }
  .desktop #history { margin-left:calc(9rem + 20px); }
 }
+
+header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#analysis { width:min(880px,96vw); max-width:96vw; max-height:90dvh; overflow:auto; }
+#analysis label { display:block; margin:8px 0; }
+#analysis input,#analysis select { font:inherit; max-width:100%; }
+#axisBar { display:flex; height:28px; background:var(--rule); border-radius:6px; overflow:hidden; }
+#axisParts { max-height:32vh; overflow:auto; margin:8px 0; }
+#axisParts button,#clusterList button { border-inline-start:6px solid var(--segment,var(--line)); margin:2px; }
+#axisDetail { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-review { display:grid; gap:8px; padding:10px 0; border-bottom:1px solid var(--rule); white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(min-width:700px){.ai-review { grid-template-columns:1fr 1fr; }}

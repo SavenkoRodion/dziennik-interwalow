@@ -1,4 +1,5 @@
 import {state, broken, futureData} from './storage.js';
+import {currentAssignment} from './collections.js';
 import {pad, date, time, duration, midnight, groupDays} from './time.js';
 
 const BACKUP_AGE = 7 * 24 * 60 * 60 * 1000;
@@ -39,9 +40,21 @@ function element(type,content,className){
 function minutesText(minutes){
  return minutes<60?minutes+' min':Math.floor(minutes/60)+' godz. '+pad(minutes%60)+' min';
 }
+let cachedCollections,assignments,clusterNames;
 function entryRow(part){
  const {entry,start,stop,end,running,live}=part;
  const row=element(running||desktop?'div':'button',null,'entry');
+ if(!running){
+  row.dataset.sourceId=entry.id;
+  if(cachedCollections!==state.collections){
+   cachedCollections=state.collections;
+   assignments=new Map((cachedCollections.classifications??[]).map(a=>[a.id,a]));
+   clusterNames=new Map((cachedCollections.clusters??[]).map(c=>[c.id,c]));
+  }
+  const assignment=currentAssignment(assignments.get(entry.id),entry);
+  const cluster=assignment?.kind==='single'&&clusterNames.get(assignment.clusterIds[0]);
+  if(cluster){row.style.borderInlineStart='5px solid '+cluster.color;row.append(element('span',cluster.name,'entry-meta'));}
+ }
  if(!running&&!desktop){
   row.type='button';row.dataset.id=entry.id;row.disabled=broken;
   visibleParts.set(row,part);
@@ -116,6 +129,7 @@ function renderList(now=Date.now()){
 }
 function renderEditor(focus=false){const e=!desktop&&edited();$('editor').hidden=!e;if(!e)return;$('editorTime').textContent=span(e);$('note').value=e.note;$('blocked').checked=e.blocked;if(focus){$('note').focus();$('editor').scrollIntoView({block:'nearest'});}}
 function render(focus=false){
+ $('openAnalysis').disabled=broken;
  const running=!desktop&&!!state.current;
  document.body.classList.toggle('desktop',desktop);
  $('atlas').hidden=!desktop;
@@ -151,6 +165,15 @@ $('cancelDialog').addEventListener('click',()=>{$('dialog').close();confirmation
 $('dialog').addEventListener('cancel',()=>{confirmation=null;});
 $('confirmDialog').addEventListener('click',()=>{const action=confirmation;confirmation=null;$('dialog').close();action?.();});
 
+export function showOriginal(entry){
+ if(desktop)$('searchHistory').value='';
+ dayChoices.set(midnight(entry.start),true);
+ const day=$('entries').querySelector('details[data-day="'+midnight(entry.start)+'"]');
+ if(day)day.open=true;
+ renderList();
+ const row=[...$('entries').querySelectorAll('[data-source-id]')].find(el=>el.dataset.sourceId===entry.id);
+ if(row){row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:'center'});}
+}
 function updateEntryRows(entry){
  for(const row of $('entries').querySelectorAll('button[data-id]')){
   if(row.dataset.id===entry.id)row.replaceWith(entryRow(visibleParts.get(row)));

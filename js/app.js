@@ -1,7 +1,9 @@
+import {setupAnalysis} from './analysis-ui.js';
 import {setupTransfer,backupText} from './transfer-ui.js';
 import {loadDevice,changeRole} from './device.js';
 import {setDesktop,desktop} from './presentation.js';
-import {withWriteLock} from './storage.js';
+import {withWriteLock,cleanAfterLoad} from './storage.js';
+import {revise} from './collections.js';
 import {fresh} from './migration.js';
 import {EVENTS_KEY, recordMetric, clearMetrics, discardPendingMetrics,
  localStorageEventMatchesRemoval, noteMetric, beginNoteMetric, updateNoteMetric, finishNoteMetric,
@@ -40,7 +42,7 @@ function boundary(keepRunning){
  const endedAt=performance.now();
  const now=Math.max(Date.now(),state.current.start);
  const id=globalThis.crypto?.randomUUID?.()??now+'-'+Math.random().toString(36).slice(2);
- state.entries.unshift({id,start:state.current.start,end:now,note:'',blocked:false,tag:''});state.editor=id;
+ state.entries.unshift(revise(null,{id,start:state.current.start,end:now,note:'',blocked:false,tag:''}));state.editor=id;
  state.current=keepRunning?{start:now}:null;if(!keepRunning)state.session.end=now;
  save();render(true);syncWake();
  if(!broken)beginNoteMetric(id,endedAt);
@@ -53,14 +55,19 @@ onEdit('measure','click',()=>{
  save();render();syncWake();
 });
 onEdit('stop','click',()=>{if(state.current&&!broken){boundary(false);recordMetric('action','stop');}});
-onEdit('note','input',()=>{
- const e=edited();if(!e||broken)return;
- const inputAt=performance.now();
- e.note=$('note').value;save();
- if(!broken)updateNoteMetric(e.id,e.note,inputAt);
- updateEntryRows(e);
+// Tekst i wpis odczytujemy w chwili pisania: zapis czeka na blokadę, a w tym czasie
+// zakończenie interwału może już podmienić edytor na nowy, pusty wpis.
+$('note').addEventListener('input',()=>{
+ const id=state.editor,value=$('note').value,inputAt=performance.now();
+ withWriteLock(()=>{
+  if(broken||desktop)return;
+  const e=state.entries.find(entry=>entry.id===id);if(!e)return;
+  Object.assign(e,revise(e,{note:value}));save();
+  if(!broken)updateNoteMetric(e.id,e.note,inputAt);
+  updateEntryRows(e);
+ });
 });
-onEdit('blocked','change',()=>{const e=edited();if(!e||broken)return;e.blocked=$('blocked').checked;save();renderList();});
+onEdit('blocked','change',()=>{const e=edited();if(!e||broken)return;Object.assign(e,revise(e,{blocked:$('blocked').checked}));save();renderList();});
 onEdit('done','click',()=>{
  if(broken)return;
  finishNoteMetric('done');
@@ -169,8 +176,9 @@ window.addEventListener('storage',event=>{
 document.addEventListener('visibilitychange',trackVisibility);
 window.addEventListener('pageshow',trackVisibility);
 window.addEventListener('pagehide',hideMetrics);
-if(needsMigrationSave)withWriteLock(()=>save());
+if(needsMigrationSave)withWriteLock(()=>save());else cleanAfterLoad();
 trackVisibility();
 render();syncWake();requestPersistentStorage();if(!desktop)setInterval(tick,500);
 
+setupAnalysis();
 registerUpdates();
