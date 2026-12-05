@@ -24,6 +24,13 @@ step('Składnia modułów js/', () => {
   return `${files.length} plików`;
 });
 
+step('Unikalne identyfikatory w index.html', () => {
+  const ids = [...readFileSync('index.html', 'utf8').matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+  const duplicates = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+  if (duplicates.length) throw new Error(`Powtórzone id: ${duplicates.join(', ')}`);
+  return `${ids.length} id`;
+});
+
 step('Poprawny JSON', () => {
   for (const file of ['manifest.webmanifest', 'backup-testowy.json']) JSON.parse(readFileSync(file, 'utf8'));
 });
