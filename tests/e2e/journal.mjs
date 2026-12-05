@@ -70,3 +70,12 @@ export async function controlled(page) {
   if (!await page.evaluate(() => !!navigator.serviceWorker.controller)) await page.reload();
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated');
 }
+
+// Po zakończeniu interwału czekamy, aż edytor pokaże nowy, pusty wpis; dopiero wtedy piszemy notatkę.
+export async function writeNewNote(page, text) {
+  await expect.poll(async () => {
+    const saved = await state(page);
+    return saved.editor !== null && saved.editor === saved.entries[0]?.id && saved.entries[0].note === '';
+  }).toBe(true);
+  await page.getByRole('textbox', {name: 'Co robiłem?'}).fill(text);
+}

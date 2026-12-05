@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test';
 import {gitAssets, serveE2E, workingAssets} from '../../tools/serve_e2e.mjs';
 import {
   CHECKPOINT_KEY, DEVICE_KEY, EVENTS_KEY, KEY, backup, button, controlled, download, history,
-  openJournal, openSettings, previewFile, previewText, rawState, review, saveReview, state, time,
+  openJournal, openSettings, previewFile, previewText, rawState, review, saveReview, state, time, writeNewNote,
 } from './journal.mjs';
 
 // Last v3 on main, including the transfer fixes. Serve its committed bytes so worker integrity checks run.
@@ -118,7 +118,7 @@ releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje obie kopie 
     expect(await readKeys(offline, [CHECKPOINT_KEY])).toEqual([checkpoint]);
 
     await button(offline, 'Koniec interwału').click();
-    await offline.getByRole('textbox', {name: 'Co robiłem?'}).fill('Wpis po aktualizacji');
+    await writeNewNote(offline, 'Wpis po aktualizacji');
     await expect.poll(async () => (await state(offline)).entries[0].note).toBe('Wpis po aktualizacji');
     // Zamknięcie edytora przed przejściem do ustawień: wyjście z pola notatki przesuwa układ strony.
     await button(offline, 'Gotowe').click();

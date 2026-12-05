@@ -1,7 +1,7 @@
 import {devices, expect, test} from '@playwright/test';
 import {
   backup, button, controlled, download, history, openJournal, openSettings,
-  previewFile, previewText, rawState, review, saveReview, state, time,
+  previewFile, previewText, rawState, review, saveReview, state, time, writeNewNote,
 } from './journal.mjs';
 
 test('telefon zapisuje kolejne interwały po ponownym otwarciu offline', {tag: '@phone'}, async ({page, context}) => {
@@ -12,8 +12,7 @@ test('telefon zapisuje kolejne interwały po ponownym otwarciu offline', {tag: '
   await expect(button(page, 'Koniec interwału')).toBeVisible();
   await page.clock.setFixedTime(time + 60000);
   await button(page, 'Koniec interwału').tap();
-  const note = page.getByRole('textbox', {name: 'Co robiłem?'});
-  await note.fill('Notatka przed odłączeniem sieci');
+  await writeNewNote(page, 'Notatka przed odłączeniem sieci');
   await expect.poll(async () => (await state(page)).entries[0].note).toBe('Notatka przed odłączeniem sieci');
   const before = await state(page);
   expect(before.entries[0]).toMatchObject({start: time, end: time + 60000});
@@ -28,7 +27,7 @@ test('telefon zapisuje kolejne interwały po ponownym otwarciu offline', {tag: '
   await expect(button(offline, 'Koniec interwału')).toBeVisible();
   expect((await state(offline)).current).toEqual(before.current);
   await button(offline, 'Koniec interwału').tap();
-  await offline.getByRole('textbox', {name: 'Co robiłem?'}).fill('Notatka zapisana offline');
+  await writeNewNote(offline, 'Notatka zapisana offline');
   await expect.poll(async () => (await state(offline)).entries[0].note).toBe('Notatka zapisana offline');
   await offline.reload();
   await expect(history(offline)).toContainText('Notatka zapisana offline');
@@ -45,7 +44,7 @@ test('plik przechodzi z telefonu na desktop i wraca z rozstrzygnięciem konflikt
     await expect(button(phone, 'Koniec interwału')).toBeVisible();
     await phone.clock.setFixedTime(time + 60000);
     await button(phone, 'Koniec interwału').tap();
-    await phone.getByRole('textbox', {name: 'Co robiłem?'}).fill('Wersja z telefonu');
+    await writeNewNote(phone, 'Wersja z telefonu');
     await expect.poll(async () => (await state(phone)).entries[0].note).toBe('Wersja z telefonu');
     const phoneState = await state(phone);
     const outbound = await download(phone);

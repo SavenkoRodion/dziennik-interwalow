@@ -55,12 +55,17 @@ onEdit('measure','click',()=>{
  save();render();syncWake();
 });
 onEdit('stop','click',()=>{if(state.current&&!broken){boundary(false);recordMetric('action','stop');}});
-onEdit('note','input',()=>{
- const e=edited();if(!e||broken)return;
- const inputAt=performance.now();
- Object.assign(e,revise(e,{note:$('note').value}));save();
- if(!broken)updateNoteMetric(e.id,e.note,inputAt);
- updateEntryRows(e);
+// Tekst i wpis odczytujemy w chwili pisania: zapis czeka na blokadę, a w tym czasie
+// zakończenie interwału może już podmienić edytor na nowy, pusty wpis.
+$('note').addEventListener('input',()=>{
+ const id=state.editor,value=$('note').value,inputAt=performance.now();
+ withWriteLock(()=>{
+  if(broken||desktop)return;
+  const e=state.entries.find(entry=>entry.id===id);if(!e)return;
+  Object.assign(e,revise(e,{note:value}));save();
+  if(!broken)updateNoteMetric(e.id,e.note,inputAt);
+  updateEntryRows(e);
+ });
 });
 onEdit('blocked','change',()=>{const e=edited();if(!e||broken)return;Object.assign(e,revise(e,{blocked:$('blocked').checked}));save();renderList();});
 onEdit('done','click',()=>{

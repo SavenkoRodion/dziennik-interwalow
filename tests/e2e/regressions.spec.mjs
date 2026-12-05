@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {
   backup, button, history, openJournal, openRestore, openSettings,
-  previewFile, previewText, rawState, review, saveReview, state,
+  previewFile, previewText, rawState, review, saveReview, state, time, writeNewNote, KEY,
 } from './journal.mjs';
 
 test('panel udostępniania przyjmuje pełną kopię TXT', {tag: '@phone'}, async ({page, browser, baseURL}) => {
@@ -109,4 +109,29 @@ test('ucięty tekst unieważnia stary podgląd bez zapisu', async ({page}) => {
   expect((await state(page)).entries).toContainEqual(expect.objectContaining({
     ...packet.entries[0], revisionId: expect.any(String),
   }));
+});
+
+test('notatka wpisana tuż po zakończeniu interwału nie ginie', {tag: '@phone'}, async ({page}) => {
+  await openJournal(page);
+  await button(page, 'Start').tap();
+  await expect(button(page, 'Koniec interwału')).toBeVisible();
+  await page.clock.setFixedTime(time + 60000);
+  await button(page, 'Koniec interwału').tap();
+  await writeNewNote(page, 'Pierwszy wpis');
+  await expect.poll(async () => (await state(page)).entries[0].note).toBe('Pierwszy wpis');
+  // Odtworzenie wyścigu z CI: blokada zapisu jest zajęta, więc zakończenie interwału
+  // i wpisany tekst czekają w kolejce jedno za drugim.
+  await page.evaluate(key => new Promise(locked => {
+    navigator.locks.request(key, () => new Promise(release => {window.releaseWriteLock = release; locked();}));
+  }), KEY);
+  await page.clock.setFixedTime(time + 120000);
+  await button(page, 'Koniec interwału').tap();
+  const note = page.getByRole('textbox', {name: 'Co robiłem?'});
+  await note.fill('Pierwszy wpis, dopisane od razu');
+  await page.evaluate(() => window.releaseWriteLock());
+  await expect.poll(async () => (await state(page)).entries.length).toBe(2);
+  const saved = await state(page);
+  // Tekst trafia do wpisu, który był w edytorze w chwili pisania, a nowy wpis zostaje pusty.
+  expect(saved.entries[1].note).toBe('Pierwszy wpis, dopisane od razu');
+  expect(saved.entries[0].note).toBe('');
 });
