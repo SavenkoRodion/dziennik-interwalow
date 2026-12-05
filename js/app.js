@@ -1,4 +1,5 @@
 import {setupAnalysis} from './analysis-ui.js';
+import {analysisText} from './analysis-export.js';
 import {setupTransfer,backupText} from './transfer-ui.js';
 import {loadDevice,changeRole} from './device.js';
 import {setDesktop,desktop} from './presentation.js';
@@ -130,6 +131,27 @@ async function copyBackup(){
  }
 }
 $('backup').addEventListener('click',copyBackup);
+// Kopia do analizy: zakres liczony z całych wpisów, znacznik ostatniego kopiowania zostaje na tym urządzeniu.
+$('analysisCopy').addEventListener('click',async()=>{
+ const status=$('analysisCopyStatus'),field=$('analysisCopyText');
+ field.hidden=true;
+ if(broken)return;
+ const range=$('exportRange').value,now=Date.now(),since=state.localTransfer?.analysisCopiedAt??null;
+ const {text,count}=analysisText(state,{range,now,since});
+ if(!count){status.textContent=range==='since'?'Brak nowych wpisów od ostatniego kopiowania do analizy.':'Brak wpisów do skopiowania.';return;}
+ try{
+  await navigator.clipboard.writeText(text);
+  await withWriteLock(()=>{
+   if(broken)return;
+   state.localTransfer={...state.localTransfer,analysisCopiedAt:Math.max(state.localTransfer?.analysisCopiedAt??0,now)};
+   save();
+  });
+  status.textContent=`Skopiowano wpisy do analizy: ${count}.`;
+ }catch(error){
+  field.value=text;field.hidden=false;field.focus();field.select();
+  status.textContent='Skopiuj zaznaczony tekst ręcznie.';
+ }
+});
 $('backupSaved').addEventListener('click',()=>withWriteLock(()=>{if(pendingBackupAt===null)return;markBackupSaved(pendingBackupAt);pendingBackupAt=null;$('backupSaved').hidden=true;$('manualBackup').hidden=true;$('backupStatus').textContent='Zapisanie kopii potwierdzone.';}));
 const closeReview=setupTransfer(()=>{
  finishNoteMetric('replaced');pendingBackupAt=null;$('backupSaved').hidden=true;$('manualBackup').hidden=true;

@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-<meta name="app-release" content="142c0bb6ca228485">
+<meta name="app-release" content="fe6544a14e6fa138">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Dziennik interwałów</title>
 <link rel="stylesheet" href="./styles.css">
@@ -56,6 +56,15 @@
     <button id="legacyExport">Pobierz historię i pomiar v3</button>
     <button id="checkpoint" hidden>Pobierz kopię sprzed migracji</button>
   </details>
+  <label class="field-label" for="exportRange">Kopia tekstowa do analizy w LLM</label>
+  <select id="exportRange">
+    <option value="day">Ostatni dzień z nocą</option>
+    <option value="since">Od ostatniego kopiowania</option>
+    <option value="all">Cała historia</option>
+  </select>
+  <button id="analysisCopy">Kopiuj do analizy</button>
+  <p id="analysisCopyStatus" role="status" aria-live="polite"></p>
+  <textarea id="analysisCopyText" readonly spellcheck="false" aria-label="Tekst do analizy do ręcznego skopiowania" hidden></textarea>
   <button id="backup">Kopiuj dane</button>
   <p id="backupStatus" role="status" aria-live="polite"></p>
   <div id="manualBackup" hidden>

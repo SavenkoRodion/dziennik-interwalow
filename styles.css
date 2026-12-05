@@ -72,7 +72,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--ink); }
 #backupPanel { margin-bottom: 12px; }
 #backupPanel > summary, #restorePanel > summary { display: list-item; }
 #backup { scroll-margin-block: 12px 80px; }
-#backupJson, #importJson { min-height: 8rem; font: .875rem/1.5 ui-monospace,monospace; }
+#backupJson, #importJson, #analysisCopyText { min-height: 8rem; font: .875rem/1.5 ui-monospace,monospace; }
 #backupSaved, #importBackup { margin-top: 8px; }
 #storageError { border: 2px solid var(--line); padding: 12px; }
 #storageError, #dialogText, #importStatus { white-space: pre-line; }
