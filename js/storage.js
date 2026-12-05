@@ -73,6 +73,7 @@ function initializeStorage(callbacks){
 
 function save(nextState=state, reset=false){
  if(broken&&!reset)return false;
+ let previousMetrics, migratedMetrics;
  try{
   const raw=localStorage.getItem(KEY);
   let newer=false;
@@ -84,8 +85,13 @@ function save(nextState=state, reset=false){
    effects.showError('Dane zmieniły się w innej karcie. Odśwież widok przed zapisem.');return false;
   }
   if(needsMigrationSave && !reset){
+   previousMetrics=localStorage.getItem(EVENTS_KEY);
    const copy=JSON.parse(migrationCopy(localStorage,raw));
-   if(copy.events.length)localStorage.setItem(EVENTS_KEY,JSON.stringify(copy.events));
+   const serialized=JSON.stringify(copy.events);
+   if(copy.events.length&&serialized!==previousMetrics){
+    localStorage.setItem(EVENTS_KEY,serialized);
+    migratedMetrics=serialized;
+   }
   }
   const previous=state;
   const oldManifest=previous.manifest;
@@ -104,6 +110,13 @@ function save(nextState=state, reset=false){
  }
  catch(e){
   if(needsMigrationSave){
+   // Keep the verified checkpoint and restore the old metrics if the root was never published.
+   try{
+    if(migratedMetrics!==undefined&&localStorage.getItem(KEY)===loadedRaw&&localStorage.getItem(EVENTS_KEY)===migratedMetrics){
+     if(previousMetrics===null)localStorage.removeItem(EVENTS_KEY);
+     else localStorage.setItem(EVENTS_KEY,previousMetrics);
+    }
+   }catch{/* The verified checkpoint still contains the metrics. */}
    broken=true;futureData={raw:loadedRaw,legacy:true};suspendMetrics(true);
    effects.onFutureData();effects.onBlockedSave();
    effects.showError('Migracja zatrzymana. Dotychczasowy zapis jest zachowany. Pobierz jego kopię, zwolnij miejsce i otwórz aplikację ponownie.');

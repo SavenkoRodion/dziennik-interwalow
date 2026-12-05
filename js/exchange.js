@@ -37,6 +37,7 @@ export async function decodeBackup(text){
    return [name,JSON.parse(row.raw)];
   }));
   backup={...main,collections};
+  if(main.localTransfer?.deleted!==undefined)backup.deletedEntries=main.localTransfer.deleted;
  }
  if(backup.format==='cluster-decisions/v1'&&(backup.schemaVersion!==4||backup.current!==null||backup.session!==null||backup.entries?.length!==0||backup.editor!==null))throw Error('Błędna paczka decyzji.');
  if(backup.schemaVersion===4){

@@ -1,14 +1,12 @@
 import {devices, expect, test} from '@playwright/test';
 import {
-  KEY, backup, button, download, history, openJournal, openSettings,
+  backup, button, controlled, download, history, openJournal, openSettings,
   previewFile, previewText, rawState, review, saveReview, state, time,
 } from './journal.mjs';
 
 test('telefon zapisuje kolejne interwały po ponownym otwarciu offline', {tag: '@phone'}, async ({page, context}) => {
   await openJournal(page);
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await controlled(page);
 
   await button(page, 'Start').tap();
   await expect(button(page, 'Koniec interwału')).toBeVisible();
@@ -53,6 +51,7 @@ test('plik przechodzi z telefonu na desktop i wraca z rozstrzygnięciem konflikt
     const outbound = await download(phone);
     expect(outbound.name).toMatch(/^dziennik-.*\.json$/);
     const packet = JSON.parse(outbound.buffer);
+    expect(packet.schemaVersion).toBe(4);
     expect(packet.entries).toEqual(phoneState.entries);
     expect(packet.current).toEqual(phoneState.current);
 
@@ -61,7 +60,8 @@ test('plik przechodzi z telefonu na desktop i wraca z rozstrzygnięciem konflikt
       const desktop = await laptop.newPage();
       await openJournal(desktop);
       await openSettings(desktop);
-      await desktop.getByLabel('Tryb urządzenia').selectOption('desktop');
+      // Zmiana trybu przeładowuje stronę; czekamy na nowe wczytanie przed odczytem zapisu.
+      await Promise.all([desktop.waitForEvent('load'), desktop.getByLabel('Tryb urządzenia').selectOption('desktop')]);
       await expect(desktop.getByRole('heading', {name: 'Atlas'})).toBeVisible();
       const empty = await rawState(desktop);
       await previewFile(desktop, outbound);
@@ -86,7 +86,12 @@ test('plik przechodzi z telefonu na desktop i wraca z rozstrzygnięciem konflikt
       await expect(history(desktop).getByRole('button')).toHaveCount(0);
       await expect(history(desktop)).toContainText('Wersja z telefonu');
 
-      const updated = {...packet, entries: [{...packet.entries[0], note: 'Wersja z laptopa'}]};
+      const {id, start, end, tag, blocked} = packet.entries[0];
+      const updated = {
+        ...backup('Wersja z laptopa'),
+        entries: [{id, start, end, tag, blocked, note: 'Wersja z laptopa'}],
+        current: packet.current, session: packet.session, lastBackupAt: packet.lastBackupAt,
+      };
       await previewText(desktop, JSON.stringify(updated));
       await chooseIncoming(desktop, 'Wersja z telefonu', 'Wersja z laptopa');
       await saveReview(desktop);
@@ -145,7 +150,8 @@ test('odmowa trwałej pamięci zachowuje historię i rolę desktopu', {tag: '@de
   await openJournal(page);
   await openSettings(page);
   await expect(page.locator('#persistenceStatus')).toContainText('przeglądarka nie przyznała ochrony');
-  await page.getByLabel('Tryb urządzenia').selectOption('desktop');
+  // Zmiana trybu przeładowuje stronę; czekamy na nowe wczytanie przed odczytem zapisu.
+  await Promise.all([page.waitForEvent('load'), page.getByLabel('Tryb urządzenia').selectOption('desktop')]);
   await expect(page.getByRole('heading', {name: 'Atlas'})).toBeVisible();
   const packet = backup('Historia przy odmowie ochrony');
   await previewText(page, JSON.stringify(packet));
@@ -155,7 +161,10 @@ test('odmowa trwałej pamięci zachowuje historię i rolę desktopu', {tag: '@de
   await openJournal(reopened);
   await expect(reopened.getByRole('heading', {name: 'Atlas'})).toBeVisible();
   await expect(history(reopened)).toContainText(packet.entries[0].note);
-  expect(JSON.parse((await download(reopened)).buffer).entries).toEqual(packet.entries);
+  const exported = JSON.parse((await download(reopened)).buffer);
+  expect(exported.schemaVersion).toBe(4);
+  expect(exported.entries).toEqual((await state(reopened)).entries);
+  expect(exported.entries[0]).toMatchObject(packet.entries[0]);
 });
 
 test('schowek i ręczne kopiowanie przekazują kompletny tekst', {tag: '@desktop'}, async ({page, browser, baseURL}) => {
@@ -172,7 +181,8 @@ test('schowek i ręczne kopiowanie przekazują kompletny tekst', {tag: '@desktop
   await button(page, 'Kopiuj dane').click();
   await expect(page.locator('#backupStatus')).toContainText('Dane skopiowane');
   const text = await page.evaluate(() => window.copiedBackup);
-  const journal = ({events, ...data}) => data;
+  // Zapis potwierdzenia kopii zmienia rewizję dziennika, dane pozostają te same.
+  const journal = ({events, revision, ...data}) => data;
   expect(journal(JSON.parse(text))).toEqual(journal(file));
 
   const recipient = await browser.newContext({baseURL, timezoneId: 'Europe/Warsaw'});
@@ -196,33 +206,44 @@ test('schowek i ręczne kopiowanie przekazują kompletny tekst', {tag: '@desktop
   await expect(manual).toBeHidden();
 });
 
-for (const complete of [true, false]) {
-  test(`v3 chroni zapis przyszłej wersji i eksportuje surową kopię (pełna: ${complete})`, {tag: '@desktop'}, async ({page}) => {
-    const collection = {name: 'clusters', version: 1, key: 'dziennik-interwalow-data:clusters:synthetic'};
-    const main = {key: KEY, raw: JSON.stringify({...backup('Dane przyszłej wersji'), schemaVersion: 4, manifest: [collection]})};
-    const raw = complete ? '{"items": []}\n' : null;
-    await page.addInitScript(({main, collection, raw}) => {
-      localStorage.setItem(main.key, main.raw);
-      if (raw !== null) localStorage.setItem(collection.key, raw);
-    }, {main, collection, raw});
+test('otwarty podgląd importu uwzględnia zapis z drugiej karty', {tag: '@desktop'}, async ({page, context}) => {
+  await openJournal(page);
+  const pending = backup('Dane z otwartego podglądu');
+  await previewText(page, JSON.stringify(pending));
+  await expect(review(page)).toBeVisible();
+  const other = await context.newPage();
+  await openJournal(other);
+  await previewText(other, JSON.stringify(backup('Dane zapisane w drugiej karcie')));
+  await saveReview(other);
+  const committed = await rawState(other);
+  await expect(history(page)).toContainText('Dane zapisane w drugiej karcie');
+  await button(page, 'Zapisz w dzienniku').click();
+  await expect(page.locator('#importStatus')).toContainText('Dane zmieniły się');
+  await expect(button(page, 'Zapisz w dzienniku')).toBeDisabled();
+  expect(await rawState(page)).toBe(committed);
+  await chooseIncoming(page, 'Dane zapisane w drugiej karcie', pending.entries[0].note);
+  await saveReview(page);
+  await expect(history(other)).toContainText(pending.entries[0].note);
+});
+
+for (const version of [1, 2, 3]) {
+  test(`v4 importuje historyczną kopię v${version}`, {tag: '@desktop'}, async ({page}) => {
     await openJournal(page);
-    await expect(page.getByRole('alert')).toContainText('Zapis jest zablokowany');
-    await expect(page.locator('#measure')).toBeDisabled();
-    await openSettings(page);
-    await expect(button(page, 'Wyczyść wszystko')).toBeDisabled();
-    await expect(button(page, 'Sprawdź kopię')).toBeHidden();
-    await expect(page.locator('#importBackup')).toBeDisabled();
-    const file = await download(page);
-    expect(file.name).toMatch(complete ? /^ratunkowa-\d/ : /^ratunkowa-niepelna-/);
-    const archive = JSON.parse(file.buffer);
-    expect(archive).toMatchObject({format: 'journal-recovery/v1', complete, main, collections: [{...collection, raw}]});
-    if (!complete) {
-      expect(archive.issues).toHaveLength(1);
-      await expect(page.locator('#backupStatus')).toContainText('Kopia niepełna.');
-    } else {
-      expect(archive.issues).toEqual([]);
+    const source = backup('Wpis z kopii v' + version);
+    const packet = structuredClone(source);
+    packet.schemaVersion = version;
+    if (version === 1) {
+      delete packet.schemaVersion;
+      packet.version = 1;
+      delete packet.lastBackupAt;
+      delete packet.entries[0].tag;
     }
-    expect(await rawState(page)).toBe(main.raw);
-    expect(await page.evaluate(key => localStorage.getItem(key), collection.key)).toBe(raw);
+    await previewText(page, JSON.stringify(packet));
+    await expect(review(page)).toBeVisible();
+    expect(await rawState(page)).toBeNull();
+    await saveReview(page);
+    const saved = await state(page);
+    expect(saved).toMatchObject({schemaVersion: 4, entries: [{...source.entries[0], revisionId: expect.any(String)}]});
+    await expect(history(page)).toContainText(source.entries[0].note);
   });
 }

@@ -23,7 +23,10 @@ test('panel udostępniania przyjmuje pełną kopię TXT', {tag: '@phone'}, async
   const share = await page.evaluate(() => window.sharedBackup);
   expect(share.name).toMatch(/\.txt$/);
   expect(share.type).toBe('text/plain');
-  expect(JSON.parse(share.text)).toMatchObject({...source, lastBackupAt: expect.any(Number)});
+  expect(JSON.parse(share.text)).toMatchObject({
+    schemaVersion: 4, entries: (await state(page)).entries, lastBackupAt: expect.any(Number),
+  });
+  expect(JSON.parse(share.text).entries[0]).toMatchObject(source.entries[0]);
 
   const receiver = await browser.newContext({baseURL});
   try {
@@ -103,5 +106,7 @@ test('ucięty tekst unieważnia stary podgląd bez zapisu', async ({page}) => {
   await expect(review(page)).toBeVisible();
   expect(await rawState(page)).toBe(before);
   await saveReview(page);
-  expect((await state(page)).entries).toContainEqual(packet.entries[0]);
+  expect((await state(page)).entries).toContainEqual(expect.objectContaining({
+    ...packet.entries[0], revisionId: expect.any(String),
+  }));
 });

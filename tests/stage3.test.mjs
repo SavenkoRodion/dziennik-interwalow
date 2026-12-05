@@ -42,12 +42,13 @@ test('skrót starego pliku zgadza się z potwierdzeniem obliczonym w 2a',async()
  assert.equal(importPlan({...migrateState(old),localTransfer:{receipts:[hash]}},packet).repeated,true);
 });
 test('generacje, odtworzenie v4 i odczyt kopii ratunkowej 2a',async()=>{
- const db=new Store(),initial=fresh(),next={...initial,collections:{clusters:[newCluster('c')]}};
+ const db=new Store(),initial=fresh(),next={...initial,collections:{clusters:[newCluster('c')]},localTransfer:{deleted:['removed']}};
  const raw=commitGenerations(db,initial,next,null);
  const loaded=hydrate(db,JSON.parse(raw));assert.deepEqual(loaded,next);
  for(const packet of [await decodeBackup(encodeBackup(loaded,100,[event])),await decodeBackup(JSON.stringify(captureRecovery(db)))]){
   const restored=resolveImport(fresh(),packet,new Map(),{desktop:true});
   assert.deepEqual(restored.collections.clusters,next.collections.clusters);assert.equal(restored.journalId,next.journalId);
+  assert.deepEqual(restored.localTransfer.deleted,['removed']);
  }
  const changed={...loaded,collections:{clusters:[newCluster('other')]}};
  db.fail=k=>k===KEY;
@@ -135,32 +136,71 @@ test('wspólny słownik, odmowa i eksport z pustą kolekcją przypisań',async()
  assert.deepEqual((await makeRequest(next,0)).request.dictionary.map(c=>c.id),['x']);
 });
 
-test('start aplikacji: migracja na dysku, ponowny start i zatrzymanie przy braku miejsca',async()=>{
- const raw=JSON.stringify(v3);
+test('start aplikacji: awaria kopii, metryk albo głównego zapisu pozwala ponowić migrację',async()=>{
+ const embedded={...event,id:'2'.repeat(32)};
+ const raw=JSON.stringify({...v3,events:[embedded]});
+ const metrics=JSON.stringify([event],null,2);
  const callbacks={showError(){},clearError(){},onFutureData(){},onBlockedSave(){}};
  const oldStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
  try{
-  for(const fail of [false,true]){
-   const store=new Store([[KEY,raw],[EVENTS_KEY,JSON.stringify([event])]]);
+  for(const [index,fail] of [checkpointKey,EVENTS_KEY,KEY].entries()){
+   const store=new Store([[KEY,raw],[EVENTS_KEY,metrics]]);
    Object.defineProperty(globalThis,'localStorage',{value:store,configurable:true});
-   store.fail=k=>fail&&k===checkpointKey;
-   const app=await import('../js/storage.js?startup='+fail);
+   store.fail=k=>k===fail;
+   const app=await import('../js/storage.js?failed-start='+index);
    app.initializeStorage(callbacks);
    assert.equal(app.needsMigrationSave,true);
-   assert.equal(app.save(),!fail);
-   assert.deepEqual(JSON.parse(store.getItem(EVENTS_KEY)),[event]);
-   if(fail){
-    assert.equal(store.getItem(KEY),raw);assert.equal(app.broken,true);assert.equal(app.save(),false);
-   }else{
-    const restarted=await import('../js/storage.js?restart');
-    restarted.initializeStorage(callbacks);
-    assert.equal(restarted.needsMigrationSave,false);assert.deepEqual(legacyState(restarted.state),v3);
-    assert.deepEqual(JSON.parse(store.getItem(checkpointKey)),{...v3,events:[event]});
-   }
+   assert.equal(app.save(),false);
+   assert.equal(store.getItem(KEY),raw);
+   assert.equal(store.getItem(EVENTS_KEY),metrics);
+   assert.equal(app.broken,true);
+   assert.equal(app.save(),false);
+   const expectedCopy={...v3,events:[event,embedded]};
+   assert.deepEqual(JSON.parse(store.getItem(checkpointKey)),fail===checkpointKey?null:expectedCopy);
+   assert.equal([...store.keys()].some(key=>key.startsWith('dziennik-interwalow-data:')),false);
+
+   store.fail=null;
+   const retry=await import('../js/storage.js?retry='+index);
+   retry.initializeStorage(callbacks);
+   assert.equal(retry.needsMigrationSave,true);
+   assert.equal(retry.save(),true);
+   assert.deepEqual(JSON.parse(store.getItem(EVENTS_KEY)),expectedCopy.events);
+   assert.deepEqual(JSON.parse(store.getItem(checkpointKey)),expectedCopy);
+   const restarted=await import('../js/storage.js?restart='+index);
+   restarted.initializeStorage(callbacks);
+   assert.equal(restarted.needsMigrationSave,false);
+   assert.deepEqual(restarted.state.manifest,[]);
+   assert.deepEqual(legacyState(restarted.state),v3);
   }
  }finally{
   if(oldStorage)Object.defineProperty(globalThis,'localStorage',oldStorage);else delete globalThis.localStorage;
  }
+});
+
+test('awaria drugiej kolekcji lub konflikt przed publikacją zachowuje poprzednią generację',()=>{
+ const db=new Store(),initial=fresh(),original={...initial,collections:{clusters:[newCluster('original')]}};
+ const raw=commitGenerations(db,initial,original,null);
+ const previous=hydrate(db,JSON.parse(raw));
+ const next={...previous,collections:{
+  clusters:[newCluster('new')],
+  ai:[{id:'batch',revisionId:'batch-r1',status:'exported',decided:[],sources:[]}],
+ }};
+ const snapshot=[...db];
+ db.fail=k=>k.startsWith('dziennik-interwalow-data:ai:');
+ assert.throws(()=>commitGenerations(db,previous,next,raw),/quota/);
+ assert.deepEqual([...db],snapshot);
+ assert.deepEqual(hydrate(db,JSON.parse(db.getItem(KEY))),previous);
+
+ const competing=JSON.stringify({...JSON.parse(raw),revision:'other-tab'});
+ db.fail=k=>{
+  if(k.startsWith('dziennik-interwalow-data:ai:'))db.set(KEY,competing);
+  return false;
+ };
+ assert.throws(()=>commitGenerations(db,previous,next,raw),/zmienił się/);
+ assert.deepEqual([...db],snapshot.map(([key,value])=>[key,key===KEY?competing:value]));
+ db.fail=null;
+ const saved=commitGenerations(db,previous,next,competing);
+ assert.deepEqual(hydrate(db,JSON.parse(saved)),next);
 });
 
 test('stare formaty i ponowny import przy otwartym pomiarze',async()=>{
