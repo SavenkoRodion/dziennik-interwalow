@@ -1,6 +1,6 @@
 import {SCHEMA_VERSION, fresh, migrateState} from './migration.js';
 import {checkpointKey,hydrate,commitGenerations,cleanGenerations} from './collections.js';
-import {EVENTS_KEY, clearMetrics, recordMetric, suspendMetrics, readMetricArray, packMetrics} from './metrics.js';
+import {EVENTS_KEY, clearMetrics, recordMetric, suspendMetrics, readMetricArray, packLegacyMetrics} from './metrics.js';
 
 // Klucz pozostaje stały; format danych określa schemaVersion.
 import {KEY} from './recovery.js';
@@ -44,7 +44,7 @@ export function migrationCopy(storage,raw){
  const eventsRaw=storage.getItem(EVENTS_KEY);
  const stored=eventsRaw===null?[]:readMetricArray(JSON.parse(eventsRaw));
  const embedded=readMetricArray(old.events);
- const events=packMetrics(embedded.map(event=>({event,imported:true})),stored).events;
+ const events=packLegacyMetrics(embedded.map(event=>({event,imported:true})),stored).events;
  const copy=JSON.stringify({...old,events});
  const checked=migrateState(JSON.parse(copy));
  if(checked.entries.length!==old.entries.length)throw Error('Błąd sprawdzenia kopii.');

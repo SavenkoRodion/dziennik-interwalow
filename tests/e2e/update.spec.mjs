@@ -92,11 +92,17 @@ releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje obie kopie 
     });
     expect(after.entries.map(supported)).toEqual(before.entries);
     expect(after.entries[0].revisionId).toEqual(expect.any(String));
-    const [deviceAfter, metrics, checkpoint] = await readKeys(page, [DEVICE_KEY, EVENTS_KEY, CHECKPOINT_KEY]);
+    const [deviceAfter, , checkpoint] = await readKeys(page, [DEVICE_KEY, EVENTS_KEY, CHECKPOINT_KEY]);
     expect(deviceAfter).toBe(device);
-    expect(JSON.parse(metrics)).toContainEqual(event);
     expect(JSON.parse(checkpoint)).toMatchObject(before);
     expect(JSON.parse(checkpoint).events).toContainEqual(event);
+    await expect.poll(async () => {
+      const records = JSON.parse((await readKeys(page, [EVENTS_KEY]))[0]);
+      return records.some(record => record.type === 'usage' && record.id === 'usage:legacy:2026-01-15' && record.edit >= 1)
+        && !records.some(record => record.type === 'visible' || record.type === 'action');
+    }).toBe(true);
+    const compacted = JSON.parse((await readKeys(page, [EVENTS_KEY]))[0]);
+    expect(compacted.some(record => record.type === 'usage')).toBe(true);
     await expect(page.getByRole('textbox', {name: 'Co robiłem?'})).toHaveValue(seed.entries[0].note);
     await expect(page.locator('#blocked')).toBeChecked();
     await expect(button(page, 'Koniec interwału')).toBeVisible();
@@ -127,17 +133,19 @@ releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje obie kopie 
     await openSettings(offline);
     await offline.getByText('Kopie dla starszej wersji', {exact: true}).click();
     const copies = [
-      {file: await download(offline, 'Pobierz kopię sprzed migracji'), expected: before, prefix: 'przed-migracja-'},
-      {file: await download(offline, 'Pobierz historię i pomiar v3'), expected: latest, prefix: 'historia-v3-'},
+      {file: await download(offline, 'Pobierz kopię sprzed migracji'), expected: before, prefix: 'przed-migracja-', legacyEvent: true},
+      {file: await download(offline, 'Pobierz historię i pomiar v3'), expected: latest, prefix: 'historia-v3-', legacyEvent: false},
     ];
     releaseServer.publishV3();
-    for (const {file, expected, prefix} of copies) {
+    for (const {file, expected, prefix, legacyEvent} of copies) {
       expect(file.name.startsWith(prefix)).toBe(true);
       const exported = JSON.parse(file.buffer);
       expect(exported).toMatchObject({schemaVersion: 3, entries: expected.entries.map(supported)});
       expect(exported).not.toHaveProperty('manifest');
       expect(exported).not.toHaveProperty('collections');
-      expect(exported.events).toContainEqual(event);
+      expect(exported.events).toBeInstanceOf(Array);
+      if (legacyEvent) expect(exported.events).toContainEqual(event);
+      else expect(exported.events.some(record => record.type === 'visible' || record.type === 'action')).toBe(false);
       const recipient = await browser.newContext({timezoneId: 'Europe/Warsaw'});
       try {
         const old = await recipient.newPage();
@@ -152,7 +160,12 @@ releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje obie kopie 
           filter: expected.filter, lastBackupAt: exported.lastBackupAt,
         });
         await expect(button(old, 'Koniec interwału')).toBeVisible();
-        await expect.poll(async () => JSON.parse((await readKeys(old, [EVENTS_KEY]))[0])).toContainEqual(event);
+        if (legacyEvent) {
+          await expect.poll(async () => JSON.parse((await readKeys(old, [EVENTS_KEY]))[0])).toContainEqual(event);
+        } else {
+          const oldRecords = JSON.parse((await readKeys(old, [EVENTS_KEY]))[0] ?? '[]');
+          expect(oldRecords.some(record => record.type === 'usage')).toBe(false);
+        }
       } finally {
         await recipient.close();
       }
@@ -247,8 +260,12 @@ for (const key of [CHECKPOINT_KEY, EVENTS_KEY, KEY]) {
     await expect.poll(async () => (await state(page)).schemaVersion).toBe(4);
     await expect(page.getByRole('alert')).toBeHidden();
     expect((await state(page)).entries.map(supported)).toEqual(fixture.entries);
-    const [metrics, checkpoint] = await readKeys(page, [EVENTS_KEY, CHECKPOINT_KEY]);
-    expect(JSON.parse(metrics)).toEqual(expect.arrayContaining([event, embedded]));
+    await expect.poll(async () => {
+      const records = JSON.parse((await readKeys(page, [EVENTS_KEY]))[0]);
+      return records.some(record => record.id === 'usage:legacy:2026-01-15' && record.edit === 2)
+        && !records.some(record => record.type === 'visible' || record.type === 'action');
+    }).toBe(true);
+    const [, checkpoint] = await readKeys(page, [EVENTS_KEY, CHECKPOINT_KEY]);
     // Kopia sprzed migracji to główny zapis v3 wraz ze wszystkimi zdarzeniami: osadzonymi i przechowywanymi osobno.
     const {events: savedEvents, ...savedMain} = JSON.parse(checkpoint);
     const {events: _fixtureEvents, ...fixtureMain} = fixture;

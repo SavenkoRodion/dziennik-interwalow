@@ -19,10 +19,25 @@ ERRORS = {
     "state_write": "zapis", "clipboard": "schowek",
     "sw_register": "rejestracja PWA", "future_schema": "nowszy schemat",
 }
+MODES = {"standalone": "PWA", "browser": "karta", "other": "inny"}
+USAGE_COUNTERS = ["opens", "resumes", *ACTIONS.keys(), *ERRORS.keys(), *MODES.keys()]
 
 
 def integer(value):
     return type(value) is int
+
+
+def nonnegative_integer(value):
+    return integer(value) and value >= 0
+
+
+def valid_day(value):
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d") == value
+    except ValueError:
+        return False
 
 
 def event_date(event):
@@ -40,9 +55,13 @@ def ratio(count, total):
     return f"{count}/{total} ({count / total:.1%})" if total else "0/0 (brak próby)"
 
 
+def labels_text(counts, labels):
+    return ", ".join(f"{label} {counts.get(key, 0)}" for key, label in labels.items())
+
+
 def breakdown(records, labels):
     counts = Counter(event.get("kind") for event in records if isinstance(event.get("kind"), str))
-    return ", ".join(f"{label} {counts[key]}" for key, label in labels.items())
+    return labels_text(counts, labels)
 
 
 def median_text(values, formatted):
@@ -52,24 +71,62 @@ def median_text(values, formatted):
 def report(data):
     source_events = data.get("events", [])
     seen = set()
-    events = []
+    notes = []
+    errors = []
+    legacy_visible = []
+    legacy_actions = []
+    usage = {}
+    dates = set()
     for event in source_events if isinstance(source_events, list) else []:
-        if not isinstance(event, dict) or event.get("type") not in ("visible", "note", "action", "error"):
+        if not isinstance(event, dict):
             continue
+        kind = event.get("type")
         ident = event.get("id")
-        moment = event_date(event)
-        if not isinstance(ident, str) or ident in seen or moment is None:
+        if not isinstance(ident, str) or ident in seen:
             continue
+        if kind == "usage":
+            day = event.get("day")
+            if not valid_day(day) or not integer(event.get("offset")) or abs(event["offset"]) >= 1440:
+                continue
+            if not event.get("id", "").startswith("usage:") or not event["id"].endswith(":" + day):
+                continue
+            if not all(nonnegative_integer(event.get(key)) for key in USAGE_COUNTERS):
+                continue
+            seen.add(ident)
+            counts = {key: event[key] for key in USAGE_COUNTERS}
+            previous = usage.get(ident)
+            if previous:
+                counts = {key: max(previous["counts"][key], counts[key]) for key in USAGE_COUNTERS}
+            usage[ident] = {"day": day, "counts": counts}
+            dates.add(day)
+            continue
+        moment = event_date(event)
+        if moment is None or kind not in ("visible", "note", "action", "error"):
+            continue
+        if kind == "note":
+            if not nonnegative_integer(event.get("chars")) or event.get("end") not in ("done", "replaced", "hidden", "pending"):
+                continue
+            notes.append((event, moment))
+        elif kind == "visible":
+            if event.get("kind") not in ("open", "resume") or event.get("mode") not in MODES:
+                continue
+            legacy_visible.append((event, moment))
+        elif kind == "action":
+            if event.get("kind") not in ACTIONS:
+                continue
+            legacy_actions.append((event, moment))
+        else:
+            if event.get("kind") not in ERRORS:
+                continue
+            errors.append((event, moment))
         seen.add(ident)
-        events.append((event, moment))
+        dates.add(moment.date().isoformat())
 
-    dates = [moment.date() for _, moment in events]
     interval = f"{min(dates)} – {max(dates)}" if dates else "brak"
-    print(f"Zakres zdarzeń {interval} | zdarzenia {len(events)} | dni z obserwacją {len(set(dates))}")
+    print(f"Zakres zdarzeń {interval} | zdarzenia {len(seen)} | dni z obserwacją {len(dates)}")
 
-    notes = [event for event, _ in events if event["type"] == "note"]
-    complete = [event for event in notes if event.get("end") in ("done", "replaced")]
-    lengths = [event["chars"] for event in complete if integer(event.get("chars")) and event["chars"] >= 0]
+    complete = [event for event, _ in notes if event.get("end") in ("done", "replaced")]
+    lengths = [event["chars"] for event in complete if nonnegative_integer(event.get("chars"))]
     timed = [event for event in complete if integer(event.get("firstMs")) and
              integer(event.get("lastMs")) and 0 <= event["firstMs"] <= event["lastMs"]]
     first = median_text([event["firstMs"] for event in timed], lambda value: f"{value / 1000:.2f} s")
@@ -79,18 +136,36 @@ def report(data):
     nonempty = median_text([length for length in lengths if length], lambda value: f"{value:g} znaków")
     print(f"   Puste {ratio(lengths.count(0), len(lengths))}, długość wszystkich {size}, niepustych {nonempty}.")
 
-    visible = [(event, moment) for event, moment in events if event["type"] == "visible"]
-    by_hour = Counter(moment.hour for _, moment in visible)
-    hours = ", ".join(f"{hour:02d}={by_hour[hour]}" for hour in sorted(by_hour)) or "brak"
-    visibility = breakdown([event for event, _ in visible], {"open": "otwarcia", "resume": "powroty"})
-    print(f"2. Widoczność — {visibility} (n={len(visible)}). Godziny lokalne (00–23) {hours}.")
+    usage_rows = list(usage.values())
+    visible_kinds = Counter(event.get("kind") for event, _ in legacy_visible)
+    opens = visible_kinds["open"] + sum(row["counts"]["opens"] for row in usage_rows)
+    resumes = visible_kinds["resume"] + sum(row["counts"]["resumes"] for row in usage_rows)
+    print(f"2. Widoczność — otwarcia {opens}, powroty {resumes} (n={opens + resumes}).")
+    if legacy_visible:
+        by_hour = Counter(moment.hour for _, moment in legacy_visible)
+        hours = ", ".join(f"{hour:02d}={by_hour[hour]}" for hour in sorted(by_hour)) or "brak"
+        print(f"   Godziny lokalne (00–23) {hours}.")
+    if usage_rows:
+        by_day = {}
+        for row in usage_rows:
+            daily = by_day.setdefault(row["day"], [0, 0])
+            daily[0] += row["counts"]["opens"]
+            daily[1] += row["counts"]["resumes"]
+        days_text = ", ".join(f"{day}=o{by_day[day][0]}/p{by_day[day][1]}" for day in sorted(by_day)[-14:])
+        print(f"   Dni (otwarcia/powroty, do 14 ostatnich) {days_text or 'brak'}.")
     # Gaps describe the recorded traces, including note boundary observations.
-    traces = [(event["at"], moment) for event, moment in events if event["type"] != "error"]
+    traces = sorted(
+        [(event["at"], moment) for event, moment in notes] +
+        [(event["at"], moment) for event, moment in legacy_visible] +
+        [(event["at"], moment) for event, moment in legacy_actions],
+        key=lambda item: item[0],
+    )
     gaps = [(after - before, start, end)
             for (before, start), (after, end) in zip(traces, traces[1:])]
     gaps = [gap for gap in gaps if gap[0] >= 0]
     long_gaps = [gap for gap in gaps if gap[0] >= HOUR_MS]
-    print(f"   Przerwy ≥1 h między śladami {ratio(len(long_gaps), len(gaps))}. Dotknięcia poza zdarzeniami nie są obserwowane.")
+    label = "śladami" if legacy_visible or legacy_actions else "notatkami"
+    print(f"   Przerwy ≥1 h między {label} {ratio(len(long_gaps), len(gaps))}. Dotknięcia poza zdarzeniami nie są obserwowane.")
     if long_gaps:
         gap, start, end = max(long_gaps, key=lambda item: item[0])
         print(f"   Najdłuższa {gap / HOUR_MS:.1f} h ({start:%d.%m %H:%M} → {end:%d.%m %H:%M}).")
@@ -123,13 +198,27 @@ def report(data):
             hours_running = (exported_at - current["start"]) / HOUR_MS
             ongoing = f"{hours_running:.1f} h w chwili kopii"
     print(f"   Ukończone ≥8 h {ratio(big, len(entries))}. Bieżący pomiar {ongoing}.")
-    for number, kind, title, names in [(4, "action", "Rzadkie akcje", ACTIONS), (5, "error", "Błędy", ERRORS)]:
-        rows = [event for event, _ in events if event["type"] == kind]
-        print(f"{number}. {title} (n={len(rows)}) — {breakdown(rows, names)}.")
-    for_mode = Counter(event.get("mode") for event, _ in visible if isinstance(event.get("mode"), str))
+
+    action_counts = Counter(event.get("kind") for event, _ in legacy_actions)
+    for row in usage_rows:
+        for key in ACTIONS:
+            action_counts[key] += row["counts"][key]
+    print(f"4. Rzadkie akcje (n={sum(action_counts.values())}) — {labels_text(action_counts, ACTIONS)}.")
+    if errors:
+        error_counts = Counter(event.get("kind") for event, _ in errors)
+    else:
+        error_counts = Counter()
+        for row in usage_rows:
+            for key in ERRORS:
+                error_counts[key] += row["counts"][key]
+    print(f"5. Błędy (n={sum(error_counts.values())}) — {labels_text(error_counts, ERRORS)}.")
+    mode_counts = Counter(event.get("mode") for event, _ in legacy_visible)
+    for row in usage_rows:
+        for mode in MODES:
+            mode_counts[mode] += row["counts"][mode]
+    total_modes = sum(mode_counts.values())
     print("6. Tryb wyświetlania — " + ", ".join(
-        f"{label} {ratio(for_mode[key], len(visible))}"
-        for key, label in [("standalone", "PWA"), ("browser", "karta"), ("other", "inny")]
+        f"{label} {ratio(mode_counts[mode], total_modes)}" for mode, label in MODES.items()
     ))
 
 

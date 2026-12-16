@@ -3,13 +3,13 @@ import {legacyState} from './migration.js';
 import {checkpointKey} from './collections.js';
 import {captureRecovery} from './recovery.js';
 import {state,broken,futureData,save,replaceState,withWriteLock} from './storage.js';
-import {metricSnapshot,queueImportedMetrics} from './metrics.js';
+import {metricSnapshot,rawMetricSnapshot,readMetricArray,queueImportedMetrics} from './metrics.js';
 import {$,desktop,span} from './presentation.js';
 
 export function backupText(at=Date.now()){
  if(futureData?.legacy){
   const old=JSON.parse(futureData.raw);
-  const events=new Map([...old.events??[],...metricSnapshot()].map(event=>[event.id,event]));
+  const events=new Map([...readMetricArray(old.events),...rawMetricSnapshot()].map(event=>[event.id,event]));
   return {text:JSON.stringify({...old,events:[...events.values()]},null,2),warning:''};
  }
  if(futureData){
