@@ -15,10 +15,12 @@ Po każdej zmianie plików w `private/` Lead robi commit w osobnym lokalnym repo
 - **Testy.** Logikę danych (import, migracje, konflikty) pokrywaj testami w `tests/*.test.mjs` (wbudowany `node:test`, bez zewnętrznych frameworków).
 - **Typy.** Pliki z `// @ts-check` są sprawdzane przez `tsc --noEmit` (`tsconfig.json`, typy domeny w `types/journal.d.ts`). Nowe moduły domenowe dostają `// @ts-check` i JSDoc; lista plików w `tsconfig.json` rośnie stopniowo.
 - **Kontrola.** Przed raportem uruchom `node tools/check.mjs` (składnia, testy, stempel release, prywatne pliki poza gitem). Raport bez przechodzącej kontroli to raport o blokadzie.
-- **Git.** Edytuj tylko pliki. Nie wykonuj zapisów do `.git` (add, commit, branch, push). Commity robi Lead po przeglądzie, push robi właściciel.
+- **Git.** Podczas developmentu edytuj tylko pliki — bez `add`, `commit`, `branch` i `push`. Commity i push wykonuj wyłącznie na osobne, wyraźne polecenie użytkownika, nigdy razem ze zmianą kodu.
+- **Commity.** Przestrzegaj konwencji Conventional Commits: `<type>: <English summary>`, typy `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`; opis po angielsku, małą literą, tryb rozkazujący, bez kropki, np. `feat: compact technical logs with 30-day retention`. Nie używaj polskich opisów w tematach commitów.
+- **Zamknięcie pracy.** Gdy użytkownik zleci commit i push, po commicie lokalnie zmerguj zmiany do `main`, zsynchronizuj `main` z `origin/main` i wypchnij `main`. Nie zostawiaj zmian tylko na gałęzi feature, chyba że użytkownik wprost poprosi o branch/PR.
 - **Blokady.** Gdy coś Cię blokuje (uprawnienia, sandbox, brak narzędzia), zatrzymaj się i opisz dokładnie co. Nie obchodź tego kopią repo ani innym obejściem i nie raportuj sukcesu kroku, którego nie wykonałeś w prawdziwym repo.
 - **Właściciel** nie wykonuje ręcznych kroków w terminalu. Projektuj tak, żeby testował na telefonie (Android) i laptopie (Windows).
 - **Raport na koniec:** co zrobiłeś, decyzje projektowe i powody, wynik `node tools/check.mjs`, czego nie dało się zweryfikować bez telefonu, kroki testu na urządzeniach.
 - **Research przed kodem.** Gdy zadanie mówi „research” lub „propozycja”, nie zmieniaj kodu. Propozycję zapisz w `private/research/<temat>.md`: kontekst, warianty z kompromisami, rekomendacja, ryzyka dla danych, plan małych kroków. Implementacja dopiero po zatwierdzeniu przez właściciela.
 - **Dane do testów.** Testy korzystają tylko z danych syntetycznych i `backup-testowy.json`. Prawdziwe dane właściciela nigdy nie trafiają do repozytorium.
-- **CI.** Nic nie trafia na `main` bez zielonego przebiegu w GitHub Actions.
+- **CI.** Przed commitem i push na `main` uruchom lokalnie `node tools/check.mjs` oraz e2e; GitHub Actions na wypchniętym `main` musi zakończyć się zielono.
