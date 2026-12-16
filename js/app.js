@@ -1,7 +1,7 @@
 import {setupAnalysis} from './analysis-ui.js';
 import {analysisText} from './analysis-export.js';
 import {setupTransfer,backupText} from './transfer-ui.js';
-import {loadDevice,changeRole} from './device.js';
+import {loadDevice} from './device.js';
 import {setDesktop,desktop} from './presentation.js';
 import {withWriteLock,cleanAfterLoad} from './storage.js';
 import {revise} from './collections.js';
@@ -26,13 +26,8 @@ initializeStorage({
 
 let device;
 try{
- device=loadDevice(!broken);setDesktop(device.role==='desktop');$('role').value=device.role;
+ device=loadDevice(!broken);setDesktop(device.role==='desktop');
 }catch(error){setBroken(true);storageError('Nie można odczytać ustawień urządzenia. '+error.message);}
-$('role').onchange=()=>withWriteLock(()=>{
- if(broken)return;
- if(state.current&&!desktop){$('role').value=device.role;say('Zatrzymaj pomiar przed zmianą trybu.');return;}
- changeRole(device,$('role').value);
-});
 $('dataLink').onclick=()=>{$('backupPanel').open=true;};
 $('searchHistory').oninput=()=>renderList();
 function onEdit(id,event,handler){

@@ -58,9 +58,6 @@ test('plik przechodzi z telefonu na desktop i wraca z rozstrzygnięciem konflikt
     try {
       const desktop = await laptop.newPage();
       await openJournal(desktop);
-      await openSettings(desktop);
-      // Zmiana trybu przeładowuje stronę; czekamy na nowe wczytanie przed odczytem zapisu.
-      await Promise.all([desktop.waitForEvent('load'), desktop.getByLabel('Tryb urządzenia').selectOption('desktop')]);
       await expect(desktop.getByRole('heading', {name: 'Atlas'})).toBeVisible();
       const empty = await rawState(desktop);
       await previewFile(desktop, outbound);
@@ -149,8 +146,6 @@ test('odmowa trwałej pamięci zachowuje historię i rolę desktopu', {tag: '@de
   await openJournal(page);
   await openSettings(page);
   await expect(page.locator('#persistenceStatus')).toContainText('przeglądarka nie przyznała ochrony');
-  // Zmiana trybu przeładowuje stronę; czekamy na nowe wczytanie przed odczytem zapisu.
-  await Promise.all([page.waitForEvent('load'), page.getByLabel('Tryb urządzenia').selectOption('desktop')]);
   await expect(page.getByRole('heading', {name: 'Atlas'})).toBeVisible();
   const packet = backup('Historia przy odmowie ochrony');
   await previewText(page, JSON.stringify(packet));

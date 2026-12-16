@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-<meta name="app-release" content="03db1b1d8c84067a">
+<meta name="app-release" content="d3950f03d7a81263">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Dziennik interwałów</title>
 <link rel="stylesheet" href="./styles.css">
@@ -49,9 +49,7 @@
 </section>
 <details id="backupPanel" class="card">
   <summary>Ustawienia i dane</summary>
-  <label class="field-label" for="role">Tryb urządzenia</label>
-  <select id="role"><option value="phone">Telefon</option><option value="desktop">Desktop</option></select>
-  <div class="row"><button id="sendFile">Udostępnij plik</button><button id="downloadFile">Pobierz JSON</button></div>
+  <button id="downloadFile">Pobierz JSON</button>
   <details><summary>Kopie dla starszej wersji</summary>
     <button id="legacyExport">Pobierz historię i pomiar v3</button>
     <button id="checkpoint" hidden>Pobierz kopię sprzed migracji</button>

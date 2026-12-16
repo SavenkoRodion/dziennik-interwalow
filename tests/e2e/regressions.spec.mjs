@@ -1,32 +1,21 @@
 import {test, expect} from '@playwright/test';
 import {
-  backup, button, history, openJournal, openRestore, openSettings,
+  backup, button, download, history, openJournal, openRestore, openSettings,
   previewFile, previewText, rawState, review, saveReview, state, time, writeNewNote, KEY,
 } from './journal.mjs';
 
-test('panel udostępniania przyjmuje pełną kopię TXT', {tag: '@phone'}, async ({page, browser, baseURL}) => {
-  await page.addInitScript(() => {
-    Object.defineProperties(navigator, {
-      canShare: {value: ({files}) => files.length === 1},
-      share: {value: async ({files: [file]}) => {
-        if (file.type !== 'text/plain') throw new DOMException('Permission denied', 'NotAllowedError');
-        window.sharedBackup = {name: file.name, type: file.type, text: await file.text()};
-      }},
-    });
-  });
+test('pobranie JSON działa bez udostępniania pliku, a import nadal przyjmuje TXT', async ({page, browser, baseURL}) => {
   await openJournal(page);
   const source = backup('Pełna notatka z polskimi znakami');
   await previewText(page, JSON.stringify(source));
   await saveReview(page);
-  await button(page, 'Udostępnij plik').tap();
-  await expect(page.locator('#backupStatus')).toHaveText('Przekazano plik do udostępnienia.');
-  const share = await page.evaluate(() => window.sharedBackup);
-  expect(share.name).toMatch(/\.txt$/);
-  expect(share.type).toBe('text/plain');
-  expect(JSON.parse(share.text)).toMatchObject({
-    schemaVersion: 4, entries: (await state(page)).entries, lastBackupAt: expect.any(Number),
-  });
-  expect(JSON.parse(share.text).entries[0]).toMatchObject(source.entries[0]);
+  await openSettings(page);
+  await expect(page.locator('#sendFile')).toHaveCount(0);
+  await expect(page.locator('#role')).toHaveCount(0);
+  const outbound = await download(page);
+  expect(outbound.name).toMatch(/^dziennik-.*\.json$/);
+  await expect(page.locator('#backupStatus')).toContainText('Pobrany plik możesz wysłać przez LocalSend.');
+  expect(JSON.parse(outbound.buffer).entries[0]).toMatchObject(source.entries[0]);
 
   const receiver = await browser.newContext({baseURL});
   try {
@@ -36,44 +25,13 @@ test('panel udostępniania przyjmuje pełną kopię TXT', {tag: '@phone'}, async
     const accept = (await target.locator('#importFile').getAttribute('accept')).split(',');
     expect(accept).toContain('.txt');
     expect(accept).toContain('text/plain');
-    await previewFile(target, {name: share.name, mimeType: share.type, buffer: Buffer.from(share.text)});
+    await previewFile(target, {name: 'kopia.txt', mimeType: 'text/plain', buffer: outbound.buffer});
     await saveReview(target);
     await expect(history(target)).toContainText(source.entries[0].note);
   } finally {
     await receiver.close();
   }
 });
-
-for (const outcome of ['unsupported', 'denied', 'cancelled']) {
-  test(`udostępnianie obsługuje wynik ${outcome}`, {tag: '@phone'}, async ({page}) => {
-    await page.addInitScript(outcome => {
-      Object.defineProperties(navigator, {
-        canShare: {value: () => outcome !== 'unsupported'},
-        share: {value: async ({files: [file]}) => {
-          document.documentElement.dataset.shareType = file.type;
-          throw new DOMException('Test share failure', outcome === 'cancelled' ? 'AbortError' : 'NotAllowedError');
-        }},
-      });
-    }, outcome);
-    await openJournal(page);
-    await openSettings(page);
-    const share = button(page, 'Udostępnij plik');
-    const status = page.locator('#backupStatus');
-    if (outcome === 'unsupported') {
-      const [file] = await Promise.all([page.waitForEvent('download'), share.tap()]);
-      expect(file.suggestedFilename()).toMatch(/\.json$/);
-      await expect(status).toContainText('Pobrany plik');
-    } else if (outcome === 'denied') {
-      await share.tap();
-      await expect(status).toContainText('Pobierz JSON');
-      await expect(status).toContainText('Kopiuj dane');
-    } else {
-      await share.tap();
-      await expect(page.locator('html')).toHaveAttribute('data-share-type', 'text/plain');
-      await expect(status).toBeEmpty();
-    }
-  });
-}
 
 test('ucięty tekst unieważnia stary podgląd bez zapisu', async ({page}) => {
   await openJournal(page);
