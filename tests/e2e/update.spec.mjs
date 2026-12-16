@@ -36,8 +36,8 @@ async function recover(page) {
   await saveReview(page);
 }
 
-releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje obie kopie v3',
-  {tag: '@v3-update'}, async ({page, context, browser, releaseServer}) => {
+releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje bezpieczeństwo migracji',
+  {tag: '@v3-update'}, async ({page, context, releaseServer}) => {
     test.setTimeout(60_000);
     const url = releaseServer.url;
     await openJournal(page, url);
@@ -129,47 +129,10 @@ releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje obie kopie 
     // Zamknięcie edytora przed przejściem do ustawień: wyjście z pola notatki przesuwa układ strony.
     await button(offline, 'Gotowe').click();
     await expect.poll(async () => (await state(offline)).editor).toBeNull();
-    const latest = await state(offline);
     await openSettings(offline);
-    await offline.getByText('Kopie dla starszej wersji', {exact: true}).click();
-    const copies = [
-      {file: await download(offline, 'Pobierz kopię sprzed migracji'), expected: before, prefix: 'przed-migracja-', legacyEvent: true},
-      {file: await download(offline, 'Pobierz historię i pomiar v3'), expected: latest, prefix: 'historia-v3-', legacyEvent: false},
-    ];
-    releaseServer.publishV3();
-    for (const {file, expected, prefix, legacyEvent} of copies) {
-      expect(file.name.startsWith(prefix)).toBe(true);
-      const exported = JSON.parse(file.buffer);
-      expect(exported).toMatchObject({schemaVersion: 3, entries: expected.entries.map(supported)});
-      expect(exported).not.toHaveProperty('manifest');
-      expect(exported).not.toHaveProperty('collections');
-      expect(exported.events).toBeInstanceOf(Array);
-      if (legacyEvent) expect(exported.events).toContainEqual(event);
-      else expect(exported.events.some(record => record.type === 'visible' || record.type === 'action')).toBe(false);
-      const recipient = await browser.newContext({timezoneId: 'Europe/Warsaw'});
-      try {
-        const old = await recipient.newPage();
-        await openJournal(old, url);
-        await expect(old.locator('#appRelease')).toHaveText(v3Release);
-        await phoneRole(old);
-        await previewFile(old, file);
-        await recover(old);
-        expect(await state(old)).toMatchObject({
-          schemaVersion: 3, entries: expected.entries.map(supported), current: expected.current,
-          session: expected.session, editor: expected.editor, wake: expected.wake,
-          filter: expected.filter, lastBackupAt: exported.lastBackupAt,
-        });
-        await expect(button(old, 'Koniec interwału')).toBeVisible();
-        if (legacyEvent) {
-          await expect.poll(async () => JSON.parse((await readKeys(old, [EVENTS_KEY]))[0])).toContainEqual(event);
-        } else {
-          const oldRecords = JSON.parse((await readKeys(old, [EVENTS_KEY]))[0] ?? '[]');
-          expect(oldRecords.some(record => record.type === 'usage')).toBe(false);
-        }
-      } finally {
-        await recipient.close();
-      }
-    }
+    await expect(offline.locator('#legacyExport')).toHaveCount(0);
+    await expect(offline.locator('#checkpoint')).toHaveCount(0);
+    await expect(offline.getByText('Kopie dla starszej wersji')).toHaveCount(0);
   });
 
 for (const complete of [true, false]) {

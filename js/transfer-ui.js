@@ -1,6 +1,4 @@
 import {encodeBackup,decodeBackup,importPlan,resolveImport} from './exchange.js';
-import {legacyState} from './migration.js';
-import {checkpointKey} from './collections.js';
 import {captureRecovery} from './recovery.js';
 import {state,broken,futureData,save,replaceState,withWriteLock} from './storage.js';
 import {metricSnapshot,rawMetricSnapshot,readMetricArray,queueImportedMetrics} from './metrics.js';
@@ -168,19 +166,5 @@ export function setupTransfer(onImported){
   }
  }
  $('downloadFile').onclick=exportJson;
- $('legacyExport').onclick=()=>{
-  if(broken)return;
-  const {text}=backupText();
-  const current=JSON.parse(text);
-  download(jsonFile(JSON.stringify({...legacyState(current),events:current.events},null,2),'historia-v3'));
- };
- $('checkpoint').onclick=()=>{
-  const text=localStorage.getItem(checkpointKey);
-  if(text)download(jsonFile(text,'przed-migracja'));
- };
- $('backupPanel').addEventListener('toggle',()=>{
-  $('checkpoint').hidden=!localStorage.getItem(checkpointKey);
-  $('legacyExport').disabled=broken;
- });
  return closeReview;
 }
