@@ -3,13 +3,13 @@ import {legacyState} from './migration.js';
 import {checkpointKey} from './collections.js';
 import {captureRecovery} from './recovery.js';
 import {state,broken,futureData,save,replaceState,withWriteLock} from './storage.js';
-import {metricSnapshot,queueImportedMetrics} from './metrics.js';
+import {metricSnapshot,rawMetricSnapshot,readMetricArray,queueImportedMetrics} from './metrics.js';
 import {$,desktop,span} from './presentation.js';
 
 export function backupText(at=Date.now()){
  if(futureData?.legacy){
   const old=JSON.parse(futureData.raw);
-  const events=new Map([...old.events??[],...metricSnapshot()].map(event=>[event.id,event]));
+  const events=new Map([...readMetricArray(old.events),...rawMetricSnapshot()].map(event=>[event.id,event]));
   return {text:JSON.stringify({...old,events:[...events.values()]},null,2),warning:''};
  }
  if(futureData){
@@ -25,9 +25,8 @@ export function download(file){
  link.href=URL.createObjectURL(file);link.download=file.name;
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
-function backupFile(text,label,asText=false){
- const suffix=asText?'.txt':'.json',type=asText?'text/plain':'application/json';
- return new File([text],label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+suffix,{type});
+function backupFile(text,label){
+ return new File([text],label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',{type:'application/json'});
 }
 export function jsonFile(text,label){
  return backupFile(text,label);
@@ -156,26 +155,19 @@ export function setupTransfer(onImported){
    }
   }};
  $('sessionExport').onclick=()=>download(backupFile(encodeBackup(session.incoming,session.incoming.lastBackupAt,session.events),'sesja'));
- async function exportFile(share){
+ function exportJson(){
   try{
    if(broken&&!futureData)return;
    const {text,warning}=backupText();
    const label=futureData?(warning?'ratunkowa-niepelna':'ratunkowa'):'dziennik';
-   const files=share?[backupFile(text,label,true)]:null;
    $('backupStatus').textContent='';
-   let message;
-   if(files && navigator.share && navigator.canShare?.({files})){
-    await navigator.share({files});message='Przekazano plik do udostępnienia.';
-   }else{download(backupFile(text,label));message='Pobrany plik możesz wysłać przez LocalSend.';}
-   $('backupStatus').textContent=[warning&&'Kopia niepełna.',warning,message].filter(Boolean).join(' ');
+   download(backupFile(text,label));
+   $('backupStatus').textContent=[warning&&'Kopia niepełna.',warning,'Pobrany plik możesz wysłać przez LocalSend.'].filter(Boolean).join(' ');
   }catch(error){
-   if(error.name!=='AbortError')$('backupStatus').textContent=share
-    ?'Nie udało się udostępnić pliku. Wybierz „Pobierz JSON” lub „Kopiuj dane”.'
-    :'Eksport nie powiódł się. '+error.message;
+   $('backupStatus').textContent='Eksport nie powiódł się. '+error.message;
   }
  }
- $('sendFile').onclick=()=>exportFile(true);
- $('downloadFile').onclick=()=>exportFile(false);
+ $('downloadFile').onclick=exportJson;
  $('legacyExport').onclick=()=>{
   if(broken)return;
   const {text}=backupText();

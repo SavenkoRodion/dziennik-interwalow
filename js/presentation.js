@@ -137,8 +137,7 @@ function render(focus=false){
  const transfer=state.localTransfer, snapshot=transfer?.snapshot;
  $('snapshot').textContent=snapshot ? (snapshot.current?'W chwili eksportu trwał interwał rozpoczęty '+new Date(snapshot.current.start).toLocaleString('pl-PL')+'.':'W chwili eksportu pomiar był zatrzymany.') : '';
  $('lastImport').textContent=transfer?.lastImportAt?'Ostatni import: '+new Date(transfer.lastImportAt).toLocaleString('pl-PL'):'Brak trwałego importu.';
- $('sendFile').disabled=$('downloadFile').disabled=broken&&!futureData;
- $('role').disabled=broken;
+ $('downloadFile').disabled=broken&&!futureData;
  $('measure').hidden=desktop;
  $('measure').disabled=broken||desktop;
  $('measure').textContent=running?'Koniec interwału':'Start';
