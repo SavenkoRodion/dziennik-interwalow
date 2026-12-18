@@ -1,10 +1,10 @@
 import {test, expect} from '@playwright/test';
 import {
-  backup, button, download, history, openJournal, openRestore, openSettings,
+  EVENTS_KEY, backup, button, download, history, openJournal, openRestore, openSettings,
   previewFile, previewText, rawState, review, saveReview, state, time, writeNewNote, KEY,
 } from './journal.mjs';
 
-test('pobranie JSON działa bez udostępniania pliku, a import nadal przyjmuje TXT', async ({page, browser, baseURL}) => {
+test('pobranie JSON oznacza kopię jako zapisaną, a import nadal przyjmuje TXT', async ({page, browser, baseURL}) => {
   await openJournal(page);
   const source = backup('Pełna notatka z polskimi znakami');
   await previewText(page, JSON.stringify(source));
@@ -12,10 +12,22 @@ test('pobranie JSON działa bez udostępniania pliku, a import nadal przyjmuje T
   await openSettings(page);
   await expect(page.locator('#sendFile')).toHaveCount(0);
   await expect(page.locator('#role')).toHaveCount(0);
+  await expect(button(page, 'Pobierz JSON')).toBeVisible();
+  await expect(button(page, 'Skopiuj tekst kopii')).toHaveCount(0);
+  await expect(button(page, 'Kopiuj do analizy')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('LocalSend');
   const outbound = await download(page);
   expect(outbound.name).toMatch(/^dziennik-.*\.json$/);
-  await expect(page.locator('#backupStatus')).toContainText('Pobrany plik możesz wysłać przez LocalSend.');
-  expect(JSON.parse(outbound.buffer).entries[0]).toMatchObject(source.entries[0]);
+  await expect(page.locator('#backupStatus')).toContainText(`Pobrano ${outbound.name}`);
+  await expect.poll(async () => (await state(page)).lastBackupAt).toBe(time);
+  const parsed = JSON.parse(outbound.buffer);
+  expect(parsed.entries[0]).toMatchObject(source.entries[0]);
+  expect(parsed.events).toEqual([]);
+
+  await page.reload();
+  await openSettings(page);
+  await expect(page.locator('#lastBackupStatus')).toContainText('2026-01-15');
+  await expect(page.locator('#backupReminder')).toBeHidden();
 
   const receiver = await browser.newContext({baseURL});
   try {
@@ -31,6 +43,72 @@ test('pobranie JSON działa bez udostępniania pliku, a import nadal przyjmuje T
   } finally {
     await receiver.close();
   }
+});
+
+test('RT1: zmiana z drugiej karty przy wstrzymanej blokadzie nie daje fałszywego sukcesu', {tag: '@phone'}, async ({page}) => {
+  await openJournal(page);
+  await previewText(page, JSON.stringify(backup('Dane przed RT1')));
+  await saveReview(page);
+  await openSettings(page);
+  await expect(page.locator('#lastBackupStatus')).toContainText('Ostatnia kopia: brak.');
+  await expect(page.locator('#backupReminder')).toBeVisible();
+  await page.evaluate(key => new Promise(locked => {
+    navigator.locks.request(key, () => new Promise(release => {window.releaseWriteLock = release; locked();}));
+  }), KEY);
+  const downloadPromise = page.waitForEvent('download');
+  try {
+    await button(page, 'Pobierz JSON').click();
+    const other = JSON.parse(await rawState(page));
+    other.entries[0].note = 'Zmiana z drugiej karty';
+    await page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [KEY, JSON.stringify(other)]);
+  } finally {
+    await page.evaluate(() => window.releaseWriteLock());
+  }
+  await downloadPromise;
+  await expect(page.locator('#backupStatus')).toContainText('nie udało się zapisać daty');
+  await expect(page.locator('#backupStatus')).not.toContainText('Pobrano');
+  await expect(page.locator('#lastBackupStatus')).toContainText('Ostatnia kopia: brak.');
+  await expect(page.locator('#backupReminder')).toBeVisible();
+  await expect(page.locator('#storageError')).toContainText('innej karty');
+  expect(JSON.parse(await rawState(page)).lastBackupAt).toBeNull();
+  await page.reload();
+  await openSettings(page);
+  await expect(page.locator('#lastBackupStatus')).toContainText('Ostatnia kopia: brak.');
+  await expect(page.locator('#backupReminder')).toBeVisible();
+});
+
+test('RT2: błąd zapisu markera cofa go w pamięci i nie pokazuje sukcesu', {tag: '@phone'}, async ({page}) => {
+  await openJournal(page);
+  await previewText(page, JSON.stringify(backup('Dane przed RT2')));
+  await saveReview(page);
+  await openSettings(page);
+  await expect(page.locator('#lastBackupStatus')).toContainText('Ostatnia kopia: brak.');
+  await expect(page.locator('#backupReminder')).toBeVisible();
+  try {
+    await page.evaluate(eventsKey => {
+      localStorage.removeItem(eventsKey);
+      const original = Storage.prototype.setItem;
+      window.originalSetItem = original;
+      Storage.prototype.setItem = function (name, value) {
+        if (this === localStorage && name === 'dziennik-interwalow-v1') {
+          throw new DOMException('Synthetic quota failure', 'QuotaExceededError');
+        }
+        return original.call(this, name, value);
+      };
+    }, EVENTS_KEY);
+    const outbound = await download(page);
+    expect(outbound.name).toMatch(/^dziennik-.*\.json$/);
+    await expect(page.locator('#backupStatus')).toContainText('nie udało się zapisać daty');
+    await expect(page.locator('#backupStatus')).not.toContainText('Pobrano');
+    await expect(page.locator('#lastBackupStatus')).toContainText('Ostatnia kopia: brak.');
+    await expect(page.locator('#backupReminder')).toBeVisible();
+    expect(JSON.parse(await rawState(page)).lastBackupAt).toBeNull();
+  } finally {
+    await page.evaluate(() => {Storage.prototype.setItem = window.originalSetItem;});
+  }
+  await page.reload();
+  await openSettings(page);
+  await expect(page.locator('#lastBackupStatus')).toContainText('Ostatnia kopia: brak.');
 });
 
 test('ucięty tekst unieważnia stary podgląd bez zapisu', async ({page}) => {

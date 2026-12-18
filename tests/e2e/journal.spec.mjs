@@ -161,45 +161,6 @@ test('odmowa trwałej pamięci zachowuje historię i rolę desktopu', {tag: '@de
   expect(exported.entries[0]).toMatchObject(packet.entries[0]);
 });
 
-test('schowek i ręczne kopiowanie przekazują kompletny tekst', {tag: '@desktop'}, async ({page, browser, baseURL}) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator.clipboard, 'writeText', {value: async text => {
-      if (window.denyClipboard) throw new DOMException('Denied', 'NotAllowedError');
-      window.copiedBackup = text;
-    }});
-  });
-  await openJournal(page);
-  await previewText(page, JSON.stringify(backup('Długa notatka — '.repeat(1500))));
-  await saveReview(page);
-  const file = JSON.parse((await download(page)).buffer);
-  await button(page, 'Kopiuj dane').click();
-  await expect(page.locator('#backupStatus')).toContainText('Dane skopiowane');
-  const text = await page.evaluate(() => window.copiedBackup);
-  // Zapis potwierdzenia kopii zmienia rewizję dziennika, dane pozostają te same.
-  const journal = ({events, revision, ...data}) => data;
-  expect(journal(JSON.parse(text))).toEqual(journal(file));
-
-  const recipient = await browser.newContext({baseURL, timezoneId: 'Europe/Warsaw'});
-  try {
-    const target = await recipient.newPage();
-    await openJournal(target);
-    await previewText(target, text);
-    await saveReview(target);
-    expect((await state(target)).entries).toEqual(file.entries);
-  } finally {
-    await recipient.close();
-  }
-  await page.evaluate(() => {window.denyClipboard = true;});
-  await button(page, 'Kopiuj dane').click();
-  await expect(page.locator('#backupStatus')).toContainText('Skopiuj zaznaczony tekst');
-  const manual = page.getByRole('textbox', {name: 'Kopia do ręcznego skopiowania'});
-  await expect(manual).toBeVisible();
-  expect(await manual.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(await manual.inputValue());
-  expect(journal(JSON.parse(await manual.inputValue()))).toEqual(journal(file));
-  await button(page, 'Potwierdzam zapisanie kopii').click();
-  await expect(manual).toBeHidden();
-});
-
 test('otwarty podgląd importu uwzględnia zapis z drugiej karty', {tag: '@desktop'}, async ({page, context}) => {
   await openJournal(page);
   const pending = backup('Dane z otwartego podglądu');
@@ -241,3 +202,115 @@ for (const version of [1, 2, 3]) {
     await expect(history(page)).toContainText(source.entries[0].note);
   });
 }
+
+const T = text => Date.parse(text);
+const wpis = (id, start, end, note = '') => ({id, start: T(start), end: T(end), note, tag: '', blocked: false});
+const keyOf = ts => {const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();};
+const summaryOf = (page, dayText) => page.locator(`details[data-day="${keyOf(T(dayText))}"] > summary`);
+
+async function seedDays(page, entries, nowText, extra = {}) {
+  await openJournal(page);
+  const packet = {schemaVersion: 3, entries, session: extra.session ?? null,
+    current: extra.current ?? null, editor: null, wake: false, filter: 'today', lastBackupAt: null};
+  await previewText(page, JSON.stringify(packet));
+  if (extra.recover) await page.getByRole('checkbox', {name: /Odtwórz także/}).check();
+  await saveReview(page);
+  await page.clock.setFixedTime(T(nowText));
+  await page.reload();
+  await expect(page.locator('#appRelease')).not.toBeEmpty();
+}
+
+test('etykiety dni: pełny dzień bez dopisku, pierwszy dzień z godziną, dziś bez żywego fragmentu', {tag: '@phone'}, async ({page}) => {
+  await seedDays(page, [
+    wpis('d12', '2026-01-12T10:00:00+01:00', '2026-01-12T12:00:00+01:00'),
+    wpis('d13', '2026-01-13T00:00:00+01:00', '2026-01-14T00:00:00+01:00'),
+    wpis('d15', '2026-01-15T08:00:00+01:00', '2026-01-15T10:00:00+01:00'),
+  ], '2026-01-15T12:00:00+01:00');
+  await expect(summaryOf(page, '2026-01-12T00:00:00+01:00')).toContainText('początek zapisów');
+  await expect(summaryOf(page, '2026-01-12T00:00:00+01:00')).toContainText('od 10:00');
+  await expect(summaryOf(page, '2026-01-13T00:00:00+01:00')).not.toContainText('Zapisano');
+  await expect(summaryOf(page, '2026-01-13T00:00:00+01:00')).not.toContainText('początek zapisów');
+  await expect(summaryOf(page, '2026-01-13T00:00:00+01:00')).not.toContainText('zapisano');
+  await expect(summaryOf(page, '2026-01-15T00:00:00+01:00')).not.toContainText('w trakcie');
+});
+
+test('pierwszy dzień: najwcześniejszy fragment liczony po starcie, nie po kolejności wierszy', {tag: '@phone'}, async ({page}) => {
+  await seedDays(page, [
+    wpis('pozny', '2026-01-12T06:00:00+01:00', '2026-01-12T08:00:00+01:00'),
+    wpis('wczesny', '2026-01-12T01:30:00+01:00', '2026-01-12T06:00:00+01:00'),
+    wpis('dzis', '2026-01-15T08:00:00+01:00', '2026-01-15T09:00:00+01:00'),
+  ], '2026-01-15T12:00:00+01:00');
+  await expect(summaryOf(page, '2026-01-12T00:00:00+01:00')).toContainText('początek zapisów · od 01:30');
+});
+
+test('środkowy dzień z luką ponad minutę pokazuje zapisano, z luką 60 s nie', {tag: '@phone'}, async ({page}) => {
+  await seedDays(page, [
+    wpis('d12', '2026-01-12T10:00:00+01:00', '2026-01-12T12:00:00+01:00'),
+    wpis('d13', '2026-01-13T00:00:00+01:00', '2026-01-13T20:00:00+01:00'),
+    wpis('d14a', '2026-01-14T00:00:00+01:00', '2026-01-14T12:00:00+01:00'),
+    wpis('d14b', '2026-01-14T12:01:00+01:00', '2026-01-15T00:00:00+01:00'),
+    wpis('d15', '2026-01-15T08:00:00+01:00', '2026-01-15T10:00:00+01:00'),
+  ], '2026-01-15T12:00:00+01:00');
+  await expect(summaryOf(page, '2026-01-13T00:00:00+01:00')).toContainText('zapisano 20 godz. 00 min');
+  await expect(summaryOf(page, '2026-01-14T00:00:00+01:00')).not.toContainText('zapisano');
+});
+
+test('dzień 23-godzinny 29.03.2026 bez dopisku przy pełnym pokryciu', {tag: '@phone'}, async ({page}) => {
+  await seedDays(page, [
+    wpis('d28', '2026-03-28T10:00:00+01:00', '2026-03-28T12:00:00+01:00'),
+    wpis('d29', '2026-03-29T00:00:00+01:00', '2026-03-30T00:00:00+02:00'),
+    wpis('d30', '2026-03-30T08:00:00+02:00', '2026-03-30T10:00:00+02:00'),
+  ], '2026-03-30T12:00:00+02:00');
+  await expect(summaryOf(page, '2026-03-29T00:00:00+01:00')).not.toContainText('zapisano');
+});
+
+test('dzień 25-godzinny 25.10.2026 bez dopisku przy pełnym pokryciu', {tag: '@phone'}, async ({page}) => {
+  await seedDays(page, [
+    wpis('d24', '2026-10-24T10:00:00+02:00', '2026-10-24T12:00:00+02:00'),
+    wpis('d25', '2026-10-25T00:00:00+02:00', '2026-10-26T00:00:00+01:00'),
+    wpis('d26', '2026-10-26T08:00:00+01:00', '2026-10-26T10:00:00+01:00'),
+  ], '2026-10-26T12:00:00+01:00');
+  await expect(summaryOf(page, '2026-10-25T00:00:00+02:00')).not.toContainText('zapisano');
+});
+
+test('pierwszy dzień będący dziś łączy dopiski, a w trakcie przetrwa przesunięcie zegara', {tag: '@phone'}, async ({page}) => {
+  const start = T('2026-01-15T09:30:00+01:00');
+  await seedDays(page, [
+    wpis('rano', '2026-01-15T09:30:00+01:00', '2026-01-15T10:30:00+01:00'),
+  ], '2026-01-15T12:00:00+01:00', {
+    session: {start, end: null}, current: {start: T('2026-01-15T10:30:00+01:00')}, recover: true,
+  });
+  await expect(summaryOf(page, '2026-01-15T00:00:00+01:00')).toContainText('początek zapisów · od 09:30 · w trakcie');
+  await page.clock.setFixedTime(T('2026-01-15T13:00:00+01:00'));
+  await expect(page.locator('#timer')).toHaveText('2:30:00');
+  await expect(summaryOf(page, '2026-01-15T00:00:00+01:00')).toContainText('w trakcie');
+  await page.reload();
+  await expect(page.locator('#appRelease')).not.toBeEmpty();
+  await expect(summaryOf(page, '2026-01-15T00:00:00+01:00')).toContainText('w trakcie');
+  await expect(page.locator('#timer')).toHaveText('2:30:00');
+});
+
+test('sam bieżący interwał od wczoraj wyznacza pierwszy dzień', {tag: '@phone'}, async ({page}) => {
+  const start = T('2026-01-14T23:00:00+01:00');
+  await seedDays(page, [], '2026-01-15T01:00:00+01:00', {
+    session: {start, end: null}, current: {start}, recover: true,
+  });
+  await expect(summaryOf(page, '2026-01-14T00:00:00+01:00')).toContainText('początek zapisów');
+  await expect(summaryOf(page, '2026-01-14T00:00:00+01:00')).toContainText('od 23:00');
+  await expect(summaryOf(page, '2026-01-15T00:00:00+01:00')).toContainText('w trakcie');
+  await expect(summaryOf(page, '2026-01-15T00:00:00+01:00')).not.toContainText('początek zapisów');
+});
+
+test('wyszukiwanie na desktopie nie przesuwa pierwszego dnia', {tag: '@desktop'}, async ({page}) => {
+  await seedDays(page, [
+    wpis('pierwszy', '2026-01-12T05:00:00+01:00', '2026-01-12T06:00:00+01:00', 'Aaa pierwszy'),
+    wpis('srodek', '2026-01-13T08:00:00+01:00', '2026-01-13T09:00:00+01:00', 'Szukany środek'),
+    wpis('dzisiaj', '2026-01-15T08:00:00+01:00', '2026-01-15T09:00:00+01:00', 'Szukany dziś'),
+  ], '2026-01-15T12:00:00+01:00');
+  await page.locator('#searchHistory').fill('Szukany');
+  await expect(summaryOf(page, '2026-01-13T00:00:00+01:00')).toBeVisible();
+  await expect(summaryOf(page, '2026-01-13T00:00:00+01:00')).not.toContainText('początek zapisów');
+  const summaries = await page.locator('details[data-day] > summary').allTextContents();
+  expect(summaries.some(text => text.includes('początek zapisów'))).toBe(false);
+  await expect(page.locator(`details[data-day="${keyOf(T('2026-01-12T00:00:00+01:00'))}"]`)).toHaveCount(0);
+});

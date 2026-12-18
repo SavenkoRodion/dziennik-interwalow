@@ -1,6 +1,5 @@
 import {setupAnalysis} from './analysis-ui.js';
-import {analysisText} from './analysis-export.js';
-import {setupTransfer,backupText} from './transfer-ui.js';
+import {setupTransfer} from './transfer-ui.js';
 import {loadDevice} from './device.js';
 import {setDesktop,desktop} from './presentation.js';
 import {withWriteLock,cleanAfterLoad} from './storage.js';
@@ -10,17 +9,17 @@ import {EVENTS_KEY, recordMetric, clearMetrics, discardPendingMetrics,
  localStorageEventMatchesRemoval, noteMetric, beginNoteMetric, updateNoteMetric, finishNoteMetric,
  trackVisibility, hideMetrics} from './metrics.js';
 import {$, storageError, clearStorageError, say, edited, span, tick, renderList,
- renderEditor, render, renderBackupReminder, ask, updateEntryRows} from './presentation.js';
-import {KEY, state, broken, needsMigrationSave, futureData, initializeStorage, save,
+ renderEditor, render, ask, updateEntryRows} from './presentation.js';
+import {KEY, state, broken, needsMigrationSave, initializeStorage, save,
  readStorageChange, replaceState, setBroken} from './storage.js';
 import {registerUpdates} from './update.js';
 
-let wakeLock = null, wakePending = false, pendingBackupAt = null;
+let wakeLock = null, wakePending = false;
 
 initializeStorage({
  showError:storageError,
  clearError:clearStorageError,
- onFutureData(){pendingBackupAt=null;$('backupSaved').hidden=true;},
+ onFutureData(){},
  onBlockedSave(){render();syncWake();}
 });
 
@@ -33,24 +32,23 @@ $('searchHistory').oninput=()=>renderList();
 function onEdit(id,event,handler){
  $(id).addEventListener(event,e=>withWriteLock(()=>{if(!broken&&!desktop)handler(e);}));
 }
-function boundary(keepRunning){
+function boundary(){
  if(!state.current||broken)return;
  const endedAt=performance.now();
  const now=Math.max(Date.now(),state.current.start);
  const id=globalThis.crypto?.randomUUID?.()??now+'-'+Math.random().toString(36).slice(2);
  state.entries.unshift(revise(null,{id,start:state.current.start,end:now,note:'',blocked:false,tag:''}));state.editor=id;
- state.current=keepRunning?{start:now}:null;if(!keepRunning)state.session.end=now;
+ state.current={start:now};
  save();render(true);syncWake();
  if(!broken)beginNoteMetric(id,endedAt);
 }
 onEdit('measure','click',()=>{
  if(broken)return;
- if(state.current){boundary(true);return;}
+ if(state.current){boundary();return;}
  const now=Date.now();
  state.session={start:now,end:null};state.current={start:now};
  save();render();syncWake();
 });
-onEdit('stop','click',()=>{if(state.current&&!broken){boundary(false);recordMetric('action','stop');}});
 // Tekst i wpis odczytujemy w chwili pisania: zapis czeka na blokadę, a w tym czasie
 // zakończenie interwału może już podmienić edytor na nowy, pusty wpis.
 $('note').addEventListener('input',()=>{
@@ -63,7 +61,6 @@ $('note').addEventListener('input',()=>{
   updateEntryRows(e);
  });
 });
-onEdit('blocked','change',()=>{const e=edited();if(!e||broken)return;Object.assign(e,revise(e,{blocked:$('blocked').checked}));save();renderList();});
 onEdit('done','click',()=>{
  if(broken)return;
  finishNoteMetric('done');
@@ -79,8 +76,8 @@ onEdit('entries','click',event=>{
 $('backupReminder').addEventListener('click',event=>{
  event.preventDefault();
  $('backupPanel').open=true;
- $('backup').focus({preventScroll:true});
- $('backup').scrollIntoView({block:'nearest'});
+ $('downloadFile').focus({preventScroll:true});
+ $('downloadFile').scrollIntoView({block:'nearest'});
 });
 async function requestPersistentStorage(){
  try{
@@ -90,74 +87,16 @@ async function requestPersistentStorage(){
   $('persistenceStatus').textContent=persistent?'Trwała pamięć: tak.':'Trwała pamięć: nie — przeglądarka nie przyznała ochrony. Regularnie kopiuj dane.';
  }catch(e){$('persistenceStatus').textContent='Trwała pamięć: nie udało się sprawdzić ani uzyskać ochrony. Dane nadal zapisują się w localStorage.';}
 }
-function selectBackup(){
- $('backupPanel').open=true;$('manualBackup').hidden=false;
- const field=$('backupJson');field.focus();field.select();field.setSelectionRange(0,field.value.length);
-}
-function markBackupSaved(at){state.lastBackupAt=Math.max(state.lastBackupAt??0,at);save();renderBackupReminder();}
-async function copyBackup(){
- const status=$('backupStatus');
- $('manualBackup').hidden=true;
- if(!broken)recordMetric('action','copy');
- if(futureData){
-  let archive;
-  try{archive=backupText();}catch(error){status.textContent=error.message;return;}
-  $('backupJson').value=archive.text;
-  try{await navigator.clipboard.writeText($('backupJson').value);status.textContent='Dane skopiowane. Zachowaj kopię poza aplikacją.';}
-  catch(e){selectBackup();status.textContent='Skopiuj ręcznie zaznaczoną kopię.';}
-  if(archive.warning)status.textContent+=' Kopia niepełna. '+archive.warning;
-  return;
- }
- if(broken)return;
- const at=Date.now(),source=state;
- // Data w kopii opisuje wykonanie tej kopii. Lokalnie uznajemy ją za zapisaną
- // dopiero po sukcesie schowka lub ręcznym potwierdzeniu użytkownika.
- $('backupJson').value=backupText(at).text;pendingBackupAt=at;
- $('backupSaved').hidden=true;
- try{
-  await navigator.clipboard.writeText($('backupJson').value);
-  // Nie oznaczaj innego stanu, np. wyczyszczonego podczas oczekiwania na schowek.
-  await withWriteLock(()=>{if(state===source){markBackupSaved(at);pendingBackupAt=null;}});
-  status.textContent='Dane skopiowane. Zachowaj kopię poza aplikacją.';
- }catch(e){
-  recordMetric('error','clipboard');
-  if(state===source){$('backupSaved').hidden=false;selectBackup();}
-  status.textContent='Skopiuj zaznaczony tekst i potwierdź zapisanie kopii.';
- }
-}
-$('backup').addEventListener('click',copyBackup);
-// Kopia do analizy: zakres liczony z całych wpisów, znacznik ostatniego kopiowania zostaje na tym urządzeniu.
-$('analysisCopy').addEventListener('click',async()=>{
- const status=$('analysisCopyStatus'),field=$('analysisCopyText');
- field.hidden=true;
- if(broken)return;
- const range=$('exportRange').value,now=Date.now(),since=state.localTransfer?.analysisCopiedAt??null;
- const {text,count}=analysisText(state,{range,now,since});
- if(!count){status.textContent=range==='since'?'Brak nowych wpisów od ostatniego kopiowania do analizy.':'Brak wpisów do skopiowania.';return;}
- try{
-  await navigator.clipboard.writeText(text);
-  await withWriteLock(()=>{
-   if(broken)return;
-   state.localTransfer={...state.localTransfer,analysisCopiedAt:Math.max(state.localTransfer?.analysisCopiedAt??0,now)};
-   save();
-  });
-  status.textContent=`Skopiowano wpisy do analizy: ${count}.`;
- }catch(error){
-  field.value=text;field.hidden=false;field.focus();field.select();
-  status.textContent='Skopiuj zaznaczony tekst ręcznie.';
- }
-});
-$('backupSaved').addEventListener('click',()=>withWriteLock(()=>{if(pendingBackupAt===null)return;markBackupSaved(pendingBackupAt);pendingBackupAt=null;$('backupSaved').hidden=true;$('manualBackup').hidden=true;$('backupStatus').textContent='Zapisanie kopii potwierdzone.';}));
 const closeReview=setupTransfer(()=>{
- finishNoteMetric('replaced');pendingBackupAt=null;$('backupSaved').hidden=true;$('manualBackup').hidden=true;
+ finishNoteMetric('replaced');
  render();syncWake();
 });
 onEdit('delete','click',()=>{const e=edited();if(!e)return;ask('Usunąć ten wpis?',span(e)+'\nNotatka zostanie usunięta. Pomiar trwającego interwału będzie kontynuowany.','Usuń wpis',()=>withWriteLock(()=>{if(edited()!==e||broken||desktop)return;finishNoteMetric('replaced');recordMetric('action','delete');state.localTransfer??={};(state.localTransfer.deleted??=[]).push(e.id);state.entries=state.entries.filter(x=>x.id!==e.id);state.editor=null;save();render();say('Wpis usunięty.');}));});
-$('clear').addEventListener('click',()=>ask('Wyczyścić wszystko?','Krok 1 z 2. Usuniesz wszystkie interwały i notatki oraz zatrzymasz pomiar. Najpierw możesz anulować i skopiować dane.','Dalej',()=>ask('Ostateczne potwierdzenie','Krok 2 z 2. Tego usunięcia nie można cofnąć.','Tak, usuń wszystko',()=>withWriteLock(()=>{
+$('clear').addEventListener('click',()=>ask('Wyczyścić wszystko?','Krok 1 z 2. Usuniesz wszystkie interwały i notatki. Najpierw możesz anulować i pobrać dane.','Dalej',()=>ask('Ostateczne potwierdzenie','Krok 2 z 2. Tego usunięcia nie można cofnąć.','Tak, usuń wszystko',()=>withWriteLock(()=>{
  const empty=fresh();
  if(!save(empty,true))return;
  clearMetrics();
- replaceState(empty);setBroken(false);pendingBackupAt=null;$('backupSaved').hidden=true;$('manualBackup').hidden=true;
+ replaceState(empty);setBroken(false);
  render();syncWake();$('backupStatus').textContent='Wszystkie dane wyczyszczone.';closeReview();
 }))));
 async function syncWake(){
@@ -185,14 +124,14 @@ window.addEventListener('storage',event=>{
  if(event.key!==KEY&&event.key!==null)return;
  try{
   if(!readStorageChange()){render();syncWake();return;}
-  pendingBackupAt=null;$('backupSaved').hidden=true;$('manualBackup').hidden=true;setBroken(false);clearStorageError();
+  setBroken(false);clearStorageError();
   if(noteMetric?.entryId!==state.editor)finishNoteMetric('replaced');
   render();syncWake();say('Wczytano zmianę z drugiej karty. Używaj jednej karty do pomiaru.');
  }catch(e){setBroken(true);render();storageError('Dane zmieniły się w innej karcie i nie można ich odczytać. Otwórz stronę ponownie.');}
 });
 document.addEventListener('visibilitychange',trackVisibility);
-window.addEventListener('pageshow',trackVisibility);
 window.addEventListener('pagehide',hideMetrics);
+window.addEventListener('pageshow',trackVisibility);
 if(needsMigrationSave)withWriteLock(()=>save());else cleanAfterLoad();
 trackVisibility();
 render();syncWake();requestPersistentStorage();if(!desktop)setInterval(tick,500);

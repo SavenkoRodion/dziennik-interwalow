@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-<meta name="app-release" content="ce39245e0347b00d">
+<meta name="app-release" content="290b00a7a0151149">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Dziennik interwałów</title>
 <link rel="stylesheet" href="./styles.css">
@@ -30,7 +30,7 @@
     <div id="runState" class="run-state" hidden>Trwa</div>
     <div id="timer" class="timer" aria-label="Czas bieżącego interwału">00:00</div>
   </div>
-  <button id="stop" hidden>Zatrzymaj pomiar</button>
+  
 </section>
 <section id="editor" class="card" hidden aria-labelledby="editorTitle">
   <h2 id="editorTitle">Zamknięty interwał</h2>
@@ -39,33 +39,34 @@
   <textarea id="note" aria-describedby="noteHint"></textarea>
   <small id="noteHint">Zapisuje się podczas pisania.</small>
   <div class="row editor-actions"><button id="done">Gotowe</button><button id="delete">Usuń wpis</button></div>
-  <label class="check"><input id="blocked" type="checkbox"><strong>! blokada</strong></label>
 </section>
 <p id="message" class="muted" role="status" aria-live="polite"></p>
-<a id="backupReminder" href="#backup" hidden></a>
+<a id="backupReminder" href="#downloadFile" hidden></a>
 <section id="history" aria-label="Historia interwałów">
   <p id="empty" class="muted">Brak zapisanych interwałów.</p>
   <div id="entries"></div>
 </section>
 <details id="backupPanel" class="card">
   <summary>Ustawienia i dane</summary>
-  <button id="downloadFile">Pobierz JSON</button>
-  <label class="field-label" for="exportRange">Kopia tekstowa do analizy w LLM</label>
+  <p class="field-label">Kopia zapasowa</p>
+  <label class="field-label" for="exportRange">Zakres pobieranego JSON-a</label>
   <select id="exportRange">
+    <option value="all" selected>Cała historia — pełna kopia do odtworzenia</option>
+    <option value="since">Od ostatniego częściowego pobrania</option>
     <option value="day">Ostatni dzień z nocą</option>
-    <option value="since">Od ostatniego kopiowania</option>
-    <option value="all">Cała historia</option>
   </select>
-  <button id="analysisCopy">Kopiuj do analizy</button>
-  <p id="analysisCopyStatus" role="status" aria-live="polite"></p>
-  <textarea id="analysisCopyText" readonly spellcheck="false" aria-label="Tekst do analizy do ręcznego skopiowania" hidden></textarea>
-  <button id="backup">Kopiuj dane</button>
+  <p id="exportRangeHint" class="muted backup-hint"></p>
+  <label class="check" for="exportLogs"><input id="exportLogs" type="checkbox"><span>Dołącz logi techniczne (events)</span></label>
+  <p class="muted backup-hint">Domyślnie logi są pomijane. Włącz je tylko wtedy, gdy chcesz zachować techniczny zapis użycia aplikacji.</p>
+  <button id="downloadFile" class="backup-primary">Pobierz JSON</button>
   <p id="backupStatus" role="status" aria-live="polite"></p>
-  <div id="manualBackup" hidden>
+  <details id="manualBackup">
+    <summary>Gdy pobranie pliku nie zadziałało — skopiuj kopię ręcznie</summary>
     <label class="field-label" for="backupJson">Kopia do ręcznego skopiowania</label>
     <textarea id="backupJson" readonly spellcheck="false" wrap="off"></textarea>
     <button id="backupSaved" hidden>Potwierdzam zapisanie kopii</button>
-  </div>
+  </details>
+  <p id="lastBackupStatus" class="muted"></p>
   <details id="restorePanel">
     <summary>Przywróć z kopii</summary>
     <label class="field-label" for="importFile">Wybierz plik JSON lub TXT albo przeciągnij go do okna</label>
@@ -75,7 +76,6 @@
     <button id="importBackup">Sprawdź kopię</button>
     <p id="importStatus" role="status" aria-live="polite"></p>
   </details>
-  <p id="lastBackupStatus" class="muted"></p>
   <p id="persistenceStatus" class="muted" role="status">Sprawdzanie trwałości pamięci…</p>
   <p class="muted">Wersja aplikacji <span id="appRelease"></span></p>
   <button id="clear">Wyczyść wszystko</button>
@@ -89,7 +89,7 @@
   <div class="row"><button id="persistImport">Zapisz w dzienniku</button><button id="sessionOpen">Otwórz na tę sesję</button><button id="cancelReview">Anuluj</button></div>
 </section>
 <dialog id="sessionView" aria-labelledby="sessionTitle"><h2 id="sessionTitle">Historia na tę sesję</h2>
-  <p id="sessionSummary"></p><div id="sessionEntries"></div><div class="row"><button id="sessionExport">Pobierz JSON</button><button id="sessionPersist">Przejdź do importu</button><button id="sessionClose">Zamknij</button></div>
+  <p id="sessionSummary"></p><div id="sessionEntries"></div><div class="row"><button id="sessionExport">Pobierz kopię</button><button id="sessionPersist">Przejdź do importu</button><button id="sessionClose">Zamknij</button></div>
 </dialog>
 </main>
 <dialog id="analysis" aria-labelledby="analysisTitle">

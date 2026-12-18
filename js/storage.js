@@ -20,7 +20,7 @@ function detectFutureData(raw) {
  if(firstDetection){
   state=fresh();state.filter='all';
  }
- effects.showError('Dane zapisała nowsza wersja dziennika. Zapis jest zablokowany. Możesz użyć „Kopiuj dane” w ustawieniach. Otwórz aktualną wersję aplikacji.');
+ effects.showError('Dane zapisała nowsza wersja dziennika. Zapis jest zablokowany. Możesz użyć „Pobierz JSON” w ustawieniach. Otwórz aktualną wersję aplikacji.');
  return true;
 }
 function readMain(parsed){

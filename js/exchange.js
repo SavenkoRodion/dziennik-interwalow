@@ -1,12 +1,37 @@
 import {names,validateCollections} from './collections.js';
 import {legacyState,legacyRecord,upgradeEntry,migrateState} from './migration.js';
 import {readMetricArray} from './metrics.js';
+import {selectEntries} from './analysis-export.js';
+import {validTime} from './time.js';
 
 export function encodeBackup(state, at, events){
  const {localTransfer, ...journal}=state;
  const collections=Object.fromEntries(Object.entries(journal.collections??{}).filter(([,rows])=>rows.length));
  const deletedEntries=localTransfer?.deleted??journal.deletedEntries??[];
  return JSON.stringify({...journal,deletedEntries,collections,entries:journal.entries.map(upgradeEntry),lastBackupAt:at,events},null,2);
+}
+
+export function encodePartialBackup(state,{range,at,events}){
+ const since=state.localTransfer?.analysisCopiedAt??null;
+ const selected=selectEntries(state,range,at,since);
+ if(!selected.length&&!state.current)return null;
+ const ids=new Set(selected.map(entry=>entry.id));
+ const sourceCollections=state.collections??{};
+ const collections={};
+ if(sourceCollections.clusters?.length)collections.clusters=sourceCollections.clusters;
+ const clusterIds=new Set((collections.clusters??[]).map(row=>row.id));
+ const classifications=(sourceCollections.classifications??[]).filter(row=>ids.has(row.id)&&row.clusterIds.every(id=>clusterIds.has(id)));
+ if(classifications.length)collections.classifications=classifications;
+ const manifest=names.filter(name=>collections[name]?.length).map(name=>{
+  const kept=(state.manifest??[]).find(item=>item.name===name);
+  return {name,version:1,key:kept?.key??`dziennik-interwalow-data:${name}:${crypto.randomUUID()}`};
+ });
+ return JSON.stringify({
+  schemaVersion:state.schemaVersion,journalId:state.journalId,revision:state.revision,timeZone:state.timeZone,
+  wake:state.wake,filter:state.filter,session:state.session??null,current:state.current??null,editor:null,
+  entries:selected.map(upgradeEntry),collections,manifest,deletedEntries:[],
+  lastBackupAt:state.lastBackupAt??null,partial:true,exportRange:range,exportedAt:at,events,
+ },null,2);
 }
 
 export function encodeDecisions(state,at=Date.now()){
@@ -39,6 +64,9 @@ export async function decodeBackup(text){
   backup={...main,collections};
   if(main.localTransfer?.deleted!==undefined)backup.deletedEntries=main.localTransfer.deleted;
  }
+ if('partial' in backup&&!(backup.partial===true&&['day','since'].includes(backup.exportRange)&&
+   typeof backup.exportedAt==='number'&&backup.exportedAt>0&&validTime(backup.exportedAt)&&backup.schemaVersion===4&&backup.format!=='cluster-decisions/v1'))
+  throw Error('Nieprawidłowy plik częściowej kopii.');
  if(backup.format==='cluster-decisions/v1'&&(backup.schemaVersion!==4||backup.current!==null||backup.session!==null||backup.entries?.length!==0||backup.editor!==null))throw Error('Błędna paczka decyzji.');
  if(backup.schemaVersion===4){
   if(backup.deletedEntries!==undefined&&(!Array.isArray(backup.deletedEntries)||!backup.deletedEntries.every(id=>typeof id==='string'&&id)))throw Error('Błędna lista usuniętych wpisów.');
@@ -101,7 +129,7 @@ export function resolveImport(state,packet,choices,{desktop=false,recover=false,
   .sort((a,b)=>b.start-a.start||b.end-a.end||a.id.localeCompare(b.id));
  const localTransfer={...state.localTransfer,receipts:[...(state.localTransfer?.receipts??[]),packet.digest],lastImportAt:at};
  const source=packet.incoming;
- if(desktop&&!packet.decisionsOnly)localTransfer.snapshot={current:source.current,session:source.session,at:source.lastBackupAt};
+ if(desktop&&!packet.decisionsOnly)localTransfer.snapshot={current:source.current,session:source.session,at:source.partial===true?source.exportedAt:source.lastBackupAt};
  const collections={...state.collections};
  const changes=[...plan.collectionAdds];
  for(const conflict of plan.collectionConflicts){
@@ -117,7 +145,7 @@ export function resolveImport(state,packet,choices,{desktop=false,recover=false,
   collections[name]=[...rows.values()];
  }
  const next={...state,collections,entries,localTransfer};
- if(!packet.decisionsOnly&&source.deletedEntries?.length){
+ if(!packet.decisionsOnly&&source.partial!==true&&source.deletedEntries?.length){
   // Preserve deletion markers without silently removing a receiving device's own entries.
   const retained=new Set(entries.map(entry=>entry.id));
   localTransfer.deleted=[...new Set([...(localTransfer.deleted??[]),...source.deletedEntries.filter(id=>!retained.has(id))])];

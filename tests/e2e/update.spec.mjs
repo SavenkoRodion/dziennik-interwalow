@@ -104,7 +104,9 @@ releases('PWA aktualizuje v3 do v4 pod tym samym adresem i zachowuje bezpieczeń
     const compacted = JSON.parse((await readKeys(page, [EVENTS_KEY]))[0]);
     expect(compacted.some(record => record.type === 'usage')).toBe(true);
     await expect(page.getByRole('textbox', {name: 'Co robiłem?'})).toHaveValue(seed.entries[0].note);
-    await expect(page.locator('#blocked')).toBeChecked();
+    await expect(page.locator('#blocked')).toHaveCount(0);
+    expect((await state(page)).entries[0].blocked).toBe(true);
+    await expect(history(page)).not.toContainText('blokada');
     await expect(button(page, 'Koniec interwału')).toBeVisible();
 
     await previewText(page, previousImport);
@@ -159,7 +161,7 @@ for (const complete of [true, false]) {
       await expect(button(page, 'Wyczyść wszystko')).toBeDisabled();
       await expect(page.locator('#importBackup')).toBeHidden();
       await expect(page.locator('#importBackup')).toBeDisabled();
-      const rescue = await download(page);
+      const rescue = await download(page, 'Pobierz JSON'); // stara wersja v3 ma jeszcze poprzednią nazwę przycisku
       expect(rescue.name).toMatch(complete ? /^ratunkowa-\d/ : /^ratunkowa-niepelna-/);
       const archive = JSON.parse(rescue.buffer);
       expect(archive).toMatchObject({format: 'journal-recovery/v1', complete, main, collections: [{...collection, raw}]});

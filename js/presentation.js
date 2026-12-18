@@ -1,6 +1,7 @@
 import {state, broken, futureData} from './storage.js';
 import {currentAssignment} from './collections.js';
 import {pad, date, time, duration, midnight, groupDays} from './time.js';
+import {selectEntries} from './analysis-export.js';
 
 const BACKUP_AGE = 7 * 24 * 60 * 60 * 1000;
 const $ = id => document.getElementById(id);
@@ -18,9 +19,8 @@ function tick(){
  const day=date(now);
  if(day!==lastDay){lastDay=day;renderList(now);}
  if(liveDay){
-  const {part,total,totalLabel,durationLabel,longLabel}=liveDay;
+  const {part,durationLabel,longLabel}=liveDay;
   const stop=Math.max(part.start,now);
-  totalLabel.textContent='Zapisano '+minutesText(Math.round((total+stop-part.stop)/60000));
   if(durationLabel)durationLabel.textContent=duration(stop-part.start);
   if(longLabel)longLabel.hidden=stop-part.entry.start<LONG_INTERVAL;
  }
@@ -79,7 +79,6 @@ function entryRow(part){
   meta.append(marker);
   if(live&&part===liveDay?.part){liveDay.durationLabel=length;liveDay.longLabel=marker;}
  }
- if(entry.blocked)meta.append(element('span','! blokada','badge'));
  if(meta.childElementCount)row.append(meta);
  return row;
 }
@@ -94,6 +93,10 @@ function renderList(now=Date.now()){
  const query=$('searchHistory').value.trim().toLocaleLowerCase('pl');
  const visible=desktop?{current:null,entries:state.entries.filter(entry=>(entry.note+' '+entry.tag).toLocaleLowerCase('pl').includes(query))}:state;
  const days=groupDays(visible, now), fragment=document.createDocumentFragment();
+ const fullDays=visible===state?days:groupDays(state,now);
+ const firstDay=fullDays[fullDays.length-1];
+ const firstKey=firstDay?.key;
+ const earliest=firstDay?Math.min(...firstDay.parts.map(part=>part.start)):null;
  const today=midnight(now);
  const defaultDay=days.some(d=>d.key===today)?today:days[0]?.key;
  let newer=null;
@@ -108,11 +111,16 @@ function renderList(now=Date.now()){
   const section=element('details',null,'history-day');
   section.dataset.day=day.key;
   const summary=element('summary'), line=element('span',null,'day-line');
-  const totalLabel=element('span','Zapisano '+minutesText(Math.round(day.total/60000)));
-  line.append(element('span',day.key===today?'Dzisiaj · '+dayFormat.format(day.key):dayFormat.format(day.key)),totalLabel);
-  summary.append(line);section.append(summary);
   const part=day.parts.find(part=>part.live);
-  if(part)liveDay={part,total:day.total,totalLabel};
+   const notes=[];
+   if(day.key===firstKey)notes.push('początek zapisów');
+   if(day.key===firstKey&&earliest>day.key)notes.push('od '+time(earliest).slice(0,5));
+   if(day.key===today&&part)notes.push('w trakcie');
+   if(day.key!==firstKey&&day.key!==today&&(midnight(day.key,1)-day.key)-day.total>60000)notes.push('zapisano '+minutesText(Math.round(day.total/60000)));
+  line.append(element('span',day.key===today?'Dzisiaj · '+dayFormat.format(day.key):dayFormat.format(day.key)));
+   if(notes.length)line.append(element('span',notes.join(' · '),'day-note'));
+  summary.append(line);section.append(summary);
+  if(part)liveDay={part};
   section.open=dayChoices.get(day.key)??(day.key===defaultDay);
   const fill=()=>{if(section.open&&!summary.nextElementSibling)section.append(dayContents(day));};
   fill();
@@ -127,7 +135,16 @@ function renderList(now=Date.now()){
  $('entries').replaceChildren(fragment);
  $('empty').hidden=days.length>0;
 }
-function renderEditor(focus=false){const e=!desktop&&edited();$('editor').hidden=!e;if(!e)return;$('editorTime').textContent=span(e);$('note').value=e.note;$('blocked').checked=e.blocked;if(focus){$('note').focus();$('editor').scrollIntoView({block:'nearest'});}}
+function renderEditor(focus=false){const e=!desktop&&edited();$('editor').hidden=!e;if(!e)return;$('editorTime').textContent=span(e);$('note').value=e.note;if(focus){$('note').focus();$('editor').scrollIntoView({block:'nearest'});}}
+function updateExportOptions(){
+ const range=$('exportRange');if(!range)return;
+ const marker=state.localTransfer?.analysisCopiedAt??null;
+ const since=range.querySelector('option[value="since"]');
+ if(since)since.textContent=marker?`Od ostatniego częściowego pobrania (${date(marker)} ${time(marker).slice(0,5)})`:'Od ostatniego częściowego pobrania';
+ const day=range.querySelector('option[value="day"]');
+ const selected=selectEntries(state,'day',Date.now());
+ if(day)day.textContent=selected.length?`Ostatni dzień z nocą (od ${date(selected[0].start)} ${time(selected[0].start).slice(0,5)})`:'Ostatni dzień z nocą';
+}
 function render(focus=false){
  $('openAnalysis').disabled=broken;
  const running=!desktop&&!!state.current;
@@ -135,20 +152,21 @@ function render(focus=false){
  $('atlas').hidden=!desktop;
  $('atlasCount').textContent='Zapisane interwały: '+state.entries.length;
  const transfer=state.localTransfer, snapshot=transfer?.snapshot;
- $('snapshot').textContent=snapshot ? (snapshot.current?'W chwili eksportu trwał interwał rozpoczęty '+new Date(snapshot.current.start).toLocaleString('pl-PL')+'.':'W chwili eksportu pomiar był zatrzymany.') : '';
+ $('snapshot').textContent=snapshot ? (snapshot.current?'W chwili eksportu trwał interwał rozpoczęty '+new Date(snapshot.current.start).toLocaleString('pl-PL')+'.':'W chwili eksportu brak bieżącego interwału.') : '';
  $('lastImport').textContent=transfer?.lastImportAt?'Ostatni import: '+new Date(transfer.lastImportAt).toLocaleString('pl-PL'):'Brak trwałego importu.';
  $('downloadFile').disabled=broken&&!futureData;
+ $('exportRange').disabled=!!futureData;$('exportLogs').disabled=!!futureData;updateExportOptions();
  $('measure').hidden=desktop;
  $('measure').disabled=broken||desktop;
  $('measure').textContent=running?'Koniec interwału':'Start';
- $('stop').hidden=!running||broken;
+ 
  $('runState').hidden=!running;
- $('backup').disabled=broken&&!futureData;
+ 
  $('restorePanel').hidden=broken;
  $('importBackup').disabled=broken;
  $('clear').disabled=!!futureData;
  $('importJson').disabled=broken;
- for(const id of ['note','blocked','done','delete'])$(id).disabled=broken;
+ for(const id of ['note','done','delete'])$(id).disabled=broken;
  lastDay=date(Date.now());
  renderList();renderEditor(focus&&!broken);tick();
 }

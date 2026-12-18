@@ -1,10 +1,14 @@
-import {encodeBackup,decodeBackup,importPlan,resolveImport} from './exchange.js';
+import {encodeBackup,encodePartialBackup,decodeBackup,importPlan,resolveImport} from './exchange.js';
 import {captureRecovery} from './recovery.js';
 import {state,broken,futureData,save,replaceState,withWriteLock} from './storage.js';
-import {metricSnapshot,rawMetricSnapshot,readMetricArray,queueImportedMetrics} from './metrics.js';
-import {$,desktop,span} from './presentation.js';
+import {metricSnapshot,rawMetricSnapshot,readMetricArray,recordMetric,queueImportedMetrics} from './metrics.js';
+import {$,desktop,span,render,renderBackupReminder} from './presentation.js';
 
-export function backupText(at=Date.now()){
+function journalForExport(){
+ const snapshot=desktop&&state.localTransfer?.snapshot;
+ return snapshot?{...state,current:snapshot.current,session:snapshot.session,editor:null}:state;
+}
+export function backupText(at=Date.now(),{includeLogs=false}={}){
  if(futureData?.legacy){
   const old=JSON.parse(futureData.raw);
   const events=new Map([...readMetricArray(old.events),...rawMetricSnapshot()].map(event=>[event.id,event]));
@@ -14,9 +18,7 @@ export function backupText(at=Date.now()){
   const archive=captureRecovery(localStorage);
   return {text:JSON.stringify(archive,null,2),warning:archive.issues.join(' ')};
  }
- const snapshot=desktop && state.localTransfer?.snapshot;
- const journal=snapshot?{...state,current:snapshot.current,session:snapshot.session,editor:null}:state;
- return {text:encodeBackup(journal,at,metricSnapshot()),warning:''};
+ return {text:encodeBackup(journalForExport(),at,includeLogs?metricSnapshot():[]),warning:''};
 }
 export function download(file){
  const link=document.createElement('a');
@@ -30,11 +32,29 @@ export function jsonFile(text,label){
  return backupFile(text,label);
 }
 export function setupTransfer(onImported){
- let packet=null,baseline=null,session=null,sessionBaseline=null,readId=0;
+ let packet=null,baseline=null,session=null,sessionBaseline=null,readId=0,pending=null;
  const choices=new Map();
  const status=message=>{$('importStatus').textContent=message;};
+ function clearEmergency(){
+  pending=null;$('backupJson').value='';$('backupSaved').hidden=true;$('manualBackup').open=false;
+ }
+ function updateRangeHint(){
+  const range=$('exportRange').value;
+  const marker=state.localTransfer?.analysisCopiedAt??null;
+  $('exportRangeHint').textContent=range==='all'
+   ?'Ten plik odtwarza cały dziennik. Udana pełna kopia usuwa przypomnienie o zaległej kopii.'
+   :range==='since'&&marker===null
+    ?'Brak daty ostatniego częściowego pobrania: zostanie pobrana cała historia jako pełna kopia.'
+    :'Zostanie pobrany tylko wybrany zakres. To nie jest pełna kopia i nie usuwa przypomnienia o zaległej kopii.';
+ }
+ function partialNote(incoming){
+  if(incoming.partial!==true)return '';
+  const range=incoming.exportRange==='day'?'ostatni dzień z nocą':'od ostatniego częściowego pobrania';
+  const emptyRecipient=!state.entries.length&&!state.current;
+  return ` Plik jest częściowy (zakres: ${range}).`+(emptyRecipient?' Po imporcie dziennik będzie zawierał tylko zakres z tego pliku.':'');
+ }
  function closeReview(){
-  ++readId;packet=null;choices.clear();$('review').hidden=true;$('differences').replaceChildren();
+  ++readId;packet=null;choices.clear();$('review').hidden=true;$('differences').replaceChildren();clearEmergency();
  }
  function openReview(data){
   packet=data;baseline=JSON.stringify(state);choices.clear();
@@ -42,9 +62,10 @@ export function setupTransfer(onImported){
   const allConflicts=[...plan.conflicts,...plan.collectionConflicts];
   $('review').hidden=false;
   $('reviewSummary').textContent=plan.repeated?'Ten plik został już przyjęty.':
-   'W pliku: '+data.incoming.entries.length+' · nowe: '+plan.added.length+' · zmiany w kolekcjach: '+plan.collectionAdds.length+' · konflikty: '+allConflicts.length+' · wcześniej usunięte: '+plan.skipped+(plan.stale.length?' · nieaktualne decyzje pominięte: '+plan.stale.join(', '):'');
+   'W pliku: '+data.incoming.entries.length+' · nowe: '+plan.added.length+' · zmiany w kolekcjach: '+plan.collectionAdds.length+' · konflikty: '+allConflicts.length+' · wcześniej usunięte: '+plan.skipped+(plan.stale.length?' · nieaktualne decyzje pominięte: '+plan.stale.join(', '):'')
+   +partialNote(data.incoming);
   $('recover').checked=false;
-  $('recoverLabel').hidden=desktop||packet.decisionsOnly||plan.repeated||!!state.entries.length||!!state.session;
+  $('recoverLabel').hidden=desktop||packet.decisionsOnly||packet.incoming.partial===true||plan.repeated||!!state.entries.length||!!state.session;
   $('sessionOpen').hidden=!desktop||packet.decisionsOnly;
   $('persistImport').disabled=plan.repeated||allConflicts.length>0;
   $('differences').replaceChildren();
@@ -123,7 +144,7 @@ export function setupTransfer(onImported){
    const display=version=>{
     session.incoming.entries[index]=version;
     card.firstChild.textContent=span(version);
-    note.textContent=[version.note,version.tag,version.blocked?'! blokada':''].filter(Boolean).join(' · ');
+    note.textContent=[version.note,version.tag].filter(Boolean).join(' · ');
    };
    display(pair&&choices.get(entry.id)==='local'?pair.local:entry);
    card.append(note);
@@ -138,7 +159,7 @@ export function setupTransfer(onImported){
    $('sessionEntries').append(card);
   }
   $('sessionSummary').textContent='Wpisy z pliku: '+session.incoming.entries.length+
-   (session.incoming.current?' · pomiar w chwili eksportu był aktywny.':'.');
+   (session.incoming.current?' · pomiar w chwili eksportu był aktywny.':'.')+partialNote(session.incoming);
   $('sessionView').showModal();
  };
  $('sessionView').addEventListener('close',()=>{session=null;$('sessionEntries').replaceChildren();});
@@ -153,18 +174,104 @@ export function setupTransfer(onImported){
    }
   }};
  $('sessionExport').onclick=()=>download(backupFile(encodeBackup(session.incoming,session.incoming.lastBackupAt,session.events),'sesja'));
- function exportJson(){
+ function setMarker(range,at){
+  if(range==='all')state.lastBackupAt=Math.max(state.lastBackupAt??0,at);
+  else state.localTransfer={...state.localTransfer,analysisCopiedAt:Math.max(state.localTransfer?.analysisCopiedAt??0,at)};
+ }
+ function markerValue(range){
+  return range==='all'?(state.lastBackupAt??null):(state.localTransfer?.analysisCopiedAt??null);
+ }
+ function restoreMarker(range,value){
+  if(range==='all')state.lastBackupAt=value;
+  else state.localTransfer={...state.localTransfer,analysisCopiedAt:value};
+ }
+ async function exportJson(){
   try{
    if(broken&&!futureData)return;
-   const {text,warning}=backupText();
-   const label=futureData?(warning?'ratunkowa-niepelna':'ratunkowa'):'dziennik';
+   if(!broken)recordMetric('action','copy');
+   const at=Date.now(),source=state;
+   const includeLogs=$('exportLogs').checked;
+   const events=includeLogs?metricSnapshot():[];
+   let text,warning='',label,effectiveRange='all';
+   if(futureData){
+    ({text,warning}=backupText(at));
+    label=warning?'ratunkowa-niepelna':'ratunkowa';
+   }else{
+    const range=$('exportRange').value;
+    const marker=source.localTransfer?.analysisCopiedAt??null;
+    effectiveRange=range==='since'&&marker===null?'all':range;
+    const journal=journalForExport();
+    if(effectiveRange==='all'){
+     text=encodeBackup(journal,at,events);label='dziennik';
+    }else{
+     text=encodePartialBackup(journal,{range:effectiveRange,at,events});
+     label=effectiveRange==='day'?'dziennik-czesciowy-dzien':'dziennik-czesciowy-od';
+    }
+    if(text===null){
+     clearEmergency();
+     $('backupStatus').textContent='Brak wpisów w wybranym zakresie. Nic nie pobrano.';
+     return;
+    }
+   }
+   const file=backupFile(text,label);
    $('backupStatus').textContent='';
-   download(backupFile(text,label));
-   $('backupStatus').textContent=[warning&&'Kopia niepełna.',warning,'Pobrany plik możesz wysłać przez LocalSend.'].filter(Boolean).join(' ');
+   download(file);
+   $('backupJson').value=text;
+   if(futureData){
+    pending=null;$('backupSaved').hidden=true;
+    $('backupStatus').textContent=[warning&&'Kopia niepełna.',warning,`Pobrano ${file.name}.`].filter(Boolean).join(' ');
+    return;
+   }
+   pending={at,effectiveRange,sourceState:source};
+   $('backupSaved').hidden=false;
+   const previous=markerValue(effectiveRange);
+   let executed=false,saved=false;
+   await withWriteLock(()=>{
+    executed=true;
+    if(state!==source||broken)return;
+    setMarker(effectiveRange,at);
+    saved=save();
+    if(!saved)restoreMarker(effectiveRange,previous);
+   });
+   if(executed&&saved){
+    $('backupStatus').textContent=`Pobrano ${file.name}.`+(effectiveRange==='all'?'':' To nie jest pełna kopia.');
+    render();updateRangeHint();
+   }else{
+    $('backupStatus').textContent=`Plik ${file.name} został utworzony, ale nie udało się zapisać daty kopii.`;
+    renderBackupReminder();
+   }
   }catch(error){
    $('backupStatus').textContent='Eksport nie powiódł się. '+error.message;
   }
  }
  $('downloadFile').onclick=exportJson;
+ $('backupSaved').onclick=async()=>{
+  const current=pending;if(!current)return;
+  let executed=false,saved=false,previous=null;
+  await withWriteLock(()=>{
+   executed=true;
+   if(state!==current.sourceState||broken)return;
+   previous=markerValue(current.effectiveRange);
+   setMarker(current.effectiveRange,current.at);
+   saved=save();
+   if(!saved)restoreMarker(current.effectiveRange,previous);
+  });
+  if(executed&&saved){
+   clearEmergency();
+   $('backupStatus').textContent='Zapisanie kopii potwierdzone.';
+   render();updateRangeHint();
+  }else if(state!==current.sourceState){
+   clearEmergency();
+   $('backupStatus').textContent='Dane zmieniły się od pobrania kopii. Pobierz kopię ponownie, a potem potwierdź jej zapisanie.';
+   renderBackupReminder();
+  }else{
+   $('backupStatus').textContent='Nie udało się zapisać daty kopii.';
+   renderBackupReminder();
+  }
+ };
+ $('exportRange').onchange=()=>{clearEmergency();updateRangeHint();};
+ $('exportLogs').onchange=()=>clearEmergency();
+ $('exportRange').value='all';
+ updateRangeHint();
  return closeReview;
 }
